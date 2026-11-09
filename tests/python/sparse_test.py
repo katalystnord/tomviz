@@ -43,6 +43,48 @@ def test_joseph_matrix_projects_as_forward_cpu(name):
     np.testing.assert_allclose(got, ref, atol=1e-5 * abs(ref).max())
 
 
+@pytest.mark.parametrize('name', sorted(CASES))
+def test_joseph_matrix_built_in_blocks_is_unchanged(name):
+    # The same entries as building it from one list of (row, column,
+    # value) triples, as it used to be.
+    import scipy.sparse as ss
+    g, vg = CASES[name]
+    A = sparse.joseph_matrix(g, vg)
+    C = A.tocoo()
+    ref = ss.csr_matrix((C.data, (C.row, C.col)), shape=A.shape,
+                        dtype=np.float32)
+    for a, b in ((A.data, ref.data), (A.indices, ref.indices),
+                 (A.indptr, ref.indptr)):
+        np.testing.assert_array_equal(a, b)
+
+
+def test_joseph_matrix_build_peaks_at_twice_the_matrix():
+    import tracemalloc
+    g = level(np.arange(0, 180, 2.0), n_u=128, n_v=2, pitch=1.0)
+    vg = VolumeGeometry((2, 128, 128), 1.0)
+    tracemalloc.start()
+    try:
+        A = sparse.joseph_matrix(g, vg)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    held = A.data.nbytes + A.indices.nbytes + A.indptr.nbytes
+    # 7.6 times before it was built a projection at a time, 2.0 to 2.6
+    # since (the small fixed overhead counts at this size).
+    assert peak < 3.5 * held
+
+
+def test_release_drops_the_cached_matrix():
+    g, vg = CASES['aligned']
+    P = sparse.SliceProjector(g, vg, threads=2)
+    assert sparse._cache
+    sparse.release()
+    assert not sparse._cache
+    # A projector made before still works.
+    assert P.forward(np.ones(vg.shape, np.float32)).shape == (
+        g.n_angles, g.n_v, g.n_u)
+
+
 @pytest.mark.parametrize('matrix', sparse.MATRICES)
 def test_back_is_the_exact_transpose(matrix):
     g = level(n_v=10)

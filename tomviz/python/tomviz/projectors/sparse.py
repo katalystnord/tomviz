@@ -91,14 +91,19 @@ def unsuitable(geom, vol_geom, matrix='joseph', memory_bytes=None):
 
 def joseph_matrix(geom, vol_geom):
     """(n_angles * n_u, ny * nx) Joseph weights for one slice: row
-    k * n_u + u is ray u of projection k, column y * nx + x a pixel."""
+    k * n_u + u is ray u of projection k, column y * nx + x a pixel.
+
+    Built one projection at a time, each as a small CSR block, and the
+    blocks stacked: the build then peaks at twice the finished matrix
+    (the blocks and the stack) instead of seven times (64-bit row and
+    column lists, their concatenation, then the conversion)."""
     import scipy.sparse as ss
     from .forward_cpu import index_space_rays
     (o0, o_u, _, d0, _, _), scale = index_space_rays(geom, vol_geom)
     _, ny, nx = vol_geom.shape
     n, n_u = geom.n_angles, geom.n_u
     iu = np.arange(n_u)
-    rows, cols, vals = [], [], []
+    blocks = []
     for k in range(n):
         o = o0[k][None, :2] + iu[:, None] * o_u[k][None, :2]
         d = d0[k][:2]
@@ -111,8 +116,9 @@ def joseph_matrix(geom, vol_geom):
         fb = np.floor(qb)
         w1 = qb - fb
         b0 = fb.astype(np.int64)
-        r = np.broadcast_to((k * n_u + iu)[:, None], b0.shape)
+        r = np.broadcast_to(iu[:, None], b0.shape)
         planes = np.broadcast_to(p[None, :], b0.shape)
+        rows, cols, vals = [], [], []
         for bi, w in ((b0, 1 - w1), (b0 + 1, w1)):
             ok = (bi >= 0) & (bi < nb) & (w > 0)
             if a == 0:
@@ -122,9 +128,11 @@ def joseph_matrix(geom, vol_geom):
             rows.append(r[ok])
             cols.append(c)
             vals.append((w[ok] * step).astype(np.float32))
-    return ss.csr_matrix(
-        (np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))),
-        shape=(n * n_u, ny * nx), dtype=np.float32)
+        blocks.append(ss.csr_matrix(
+            (np.concatenate(vals),
+             (np.concatenate(rows), np.concatenate(cols))),
+            shape=(n_u, ny * nx), dtype=np.float32))
+    return ss.vstack(blocks, format='csr')
 
 
 def _angles(geom):
@@ -198,6 +206,12 @@ def row_weights(geom, vol_geom):
 _cache = {}
 
 
+def release():
+    """Drop the cached slice matrix and its transpose (gigabytes for large
+    slices). Projectors still in use keep theirs."""
+    _cache.clear()
+
+
 def _key(geom, vol_geom, matrix):
     _, ny, nx = vol_geom.shape
     return (matrix, geom.n_u, ny, nx, vol_geom.voxel_size[1:],
@@ -208,7 +222,8 @@ def _key(geom, vol_geom, matrix):
 class SliceProjector:
     """Forward projection and its transpose for a level parallel beam.
     The slice matrix is cached (the last one only), so the slabs of a
-    streamed reconstruction share it."""
+    streamed reconstruction share it; release() frees it when the
+    reconstruction is done."""
 
     def __init__(self, geom, vol_geom, matrix='joseph', threads=None):
         why = unsuitable(geom, vol_geom, matrix)

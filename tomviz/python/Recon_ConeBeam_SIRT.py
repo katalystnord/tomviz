@@ -1,6 +1,7 @@
 import tomviz.operators
 from tomviz.conebeam.operator_support import (
     build_geometry, build_volume, projections_from_tilt_series, set_volume)
+from tomviz.projectors import sparse
 from tomviz.projectors.sirt import sirt
 
 
@@ -51,11 +52,15 @@ class ReconConeBeamSIRTOperator(tomviz.operators.CompletableOperator):
             # Stop early, keeping the result so far, when asked to finish.
             return self.completed
 
-        vol = sirt(projections, geom, vol_geom, iterations=iterations,
-                   relaxation=relaxation, nonnegative=nonnegative,
-                   backend=backend, progress=progress,
-                   should_stop=lambda: self.canceled, callback=callback,
-                   volume_needed=show, log=log)
+        try:
+            vol = sirt(projections, geom, vol_geom, iterations=iterations,
+                       relaxation=relaxation, nonnegative=nonnegative,
+                       backend=backend, progress=progress,
+                       should_stop=lambda: self.canceled,
+                       callback=callback, volume_needed=show, log=log)
+        finally:
+            # Do not keep the CPU slice matrix alive between runs.
+            sparse.release()
         if vol is None:
             return None
         set_volume(child, vol, vol_geom)
