@@ -32,7 +32,7 @@
       "type": "save_file",
       "filter": "EMD files (*.emd)",
       "default": "",
-      "description": "The reconstructed volume is written here as it is computed (EMD, the HDF5 layout Tomviz opens). Tomviz then shows a subsampled view of it; open the file for full resolution."
+      "description": "The reconstructed volume is written here (EMD, the HDF5 layout Tomviz opens): as it is computed to the same name with .part added, renamed when complete; a run that is cancelled or fails leaves no file. Tomviz then shows a subsampled view of it; open the file for full resolution."
     },
     {
       "name": "beam",

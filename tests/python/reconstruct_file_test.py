@@ -288,6 +288,43 @@ def test_integer_counts_in_npy_and_raw(scan, tmp_path):
     assert np.corrcoef(vol.ravel(), ref.ravel())[0, 1] > 0.99
 
 
+@pytest.mark.parametrize('ending', ['cancelled', 'failed'])
+@pytest.mark.parametrize('suffix', ['.emd', '.raw'])
+def test_no_partial_volume_left_when_a_run_ends_early(scan, tmp_path,
+                                                      ending, suffix):
+    # The output is allocated whole before the first slab: a run that
+    # stops early must not leave a valid-looking, mostly zero volume, nor
+    # replace a volume already there.
+    from tomviz.conebeam.reconstruct_file import reconstruct_to_file
+    _, counts, _ = scan
+    np.save(tmp_path / 'counts.npy', counts)
+    out = tmp_path / f'vol{suffix}'
+    out.write_bytes(b'an earlier volume')
+    calls = []
+
+    def should_stop():
+        calls.append(1)
+        if len(calls) < 3:
+            return False
+        if ending == 'failed':
+            raise RuntimeError('out of disk space')
+        return True
+
+    def run():
+        return reconstruct_to_file(
+            tmp_path / 'counts.npy', out, i0=I0, sod=60.0, sdd=120.0,
+            pixel_size=0.6, backend='cpu', memory_gb=0.0004,
+            should_stop=should_stop)
+    if ending == 'failed':
+        with pytest.raises(RuntimeError, match='disk space'):
+            run()
+    else:
+        assert run()[1] is None
+    assert len(calls) >= 3   # stopped during the run, not before it
+    assert out.read_bytes() == b'an earlier volume'
+    assert sorted(p.name for p in tmp_path.iterdir()) == \
+        ['counts.npy', out.name]
+
 @pytest.mark.parametrize('angles,offset', [
     (np.arange(0, 180.1, 1.0), 3.3),     # both ends: exact pairs
     (np.arange(0, 180, 1.0), 3.3),       # one step short of 180

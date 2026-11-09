@@ -63,7 +63,11 @@ def reconstruct_to_file(path, output, beam='auto', method='fbp',
     intensity: 'auto', 'none', 'flat' or 'open-beam' (scan.line_integrals).
     memory_gb: working memory; 0 means half of what is available now.
 
-    Returns (vol_geom, timings)."""
+    The volume is written to output + '.part' and renamed to output when
+    complete; a run that is cancelled or fails removes it and leaves
+    output as it was.
+
+    Returns (vol_geom, timings); timings is None when cancelled."""
     log = log or (lambda msg: None)
     scan = open_scan(path, dataset=dataset, raw_shape=raw_shape,
                      raw_dtype=raw_dtype)
@@ -120,10 +124,15 @@ def reconstruct_to_file(path, output, beam='auto', method='fbp',
             f'{vol_geom.voxel_size[0]:.4g} mm, {nz * ny * nx * 4 / 1e9:.1f}'
             ' GB')
         output = os.fspath(output)
+        # Written under another name and renamed when complete: the file
+        # is allocated whole at the start, so a run that stops early would
+        # leave a valid-looking volume, mostly zeros, at output.
+        partial = output + '.part'
         if output.lower().endswith(('.emd', '.h5', '.hdf5')):
-            target = create_emd(output, vol_geom)
+            target = create_emd(partial, vol_geom)
         else:
-            target = RawStack(output, vol_geom.shape, mode='w')
+            target = RawStack(partial, vol_geom.shape, mode='w')
+        timings = None
         try:
             memory = int(memory_gb * 2 ** 30) if memory_gb > 0 else \
                 default_memory_bytes()
@@ -144,6 +153,10 @@ def reconstruct_to_file(path, output, beam='auto', method='fbp',
                                      should_stop=should_stop, log=log)
         finally:
             target.close()
+            if timings is None:   # cancelled or failed
+                os.remove(partial)
+        if timings is not None:
+            os.replace(partial, output)
     finally:
         scan.source.close()
     return vol_geom, timings
