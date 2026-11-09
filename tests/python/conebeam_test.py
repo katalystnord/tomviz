@@ -168,6 +168,35 @@ def test_fdk_variants(phantom, vol_geom, reference, angles, kw):
     assert body_mean_error(rec, reference) < 0.01
 
 
+@pytest.mark.parametrize('offset_u', [26.0, -26.0])
+def test_fdk_offset_detector_full_scan(phantom, vol_geom, reference,
+                                       offset_u):
+    """A 360 degree scan with the rotation axis 10 columns from one edge
+    of the detector (a half-fan or offset scan): the field of view is
+    almost twice the detector's, and most rays are measured only once.
+    Uniform 1/2 weights left those rays at half weight (+21 % bias)."""
+    g = circular(np.arange(0, 360, 1.5), offset_u=offset_u)
+    rec = fdk(phantom.project(g), g, vol_geom, threads=THREADS)
+    assert rmse(rec, reference) < 0.035
+    assert body_mean_error(rec, reference) < 0.01
+
+
+def test_offset_detector_weights_make_rays_count_once():
+    g = circular(np.arange(0, 360, 1.5), offset_u=26.0)
+    w, note = filtering.redundancy_weights(g)
+    assert 'offset detector' in note
+    # The axis projects onto column 61.5: columns 52..71 mirror each
+    # other (column iu and 123 - iu), the rest are measured once.
+    np.testing.assert_allclose(w[:, :52], 1.0)
+    mirror = 123 - np.arange(52, 72)
+    np.testing.assert_allclose(w[:, 52:72] + w[:, mirror], 1.0)
+    assert w[0, 71] < 0.01
+    # A centred detector keeps the plain full-scan weights.
+    w, note = filtering.redundancy_weights(circular(np.arange(0, 360, 1.5)))
+    np.testing.assert_array_equal(w, 0.5)
+    assert note == 'full scan'
+
+
 def test_parker_sign_matters(phantom, vol_geom):
     """A short scan with a wide fan: correct Parker weights must be much
     closer to the full-scan result than the same weights mirrored across

@@ -7,7 +7,7 @@ backend."""
 
 import numpy as np
 
-from .filtering import preweight_and_filter
+from .filtering import offset_padding, pad_detector, preweight_and_filter
 
 
 def fdk(projections, geom, vol_geom=None, filter_name='ram-lak', cutoff=1.0,
@@ -34,13 +34,18 @@ def fdk(projections, geom, vol_geom=None, filter_name='ram-lak', cutoff=1.0,
     be = get_backend(backend) if isinstance(backend, str) else backend
     log(f'Backprojection backend: {be.description}')
 
+    # An offset detector needs filtered columns beyond its short side.
+    pad = offset_padding(geom, short_scan)
     out = None
-    if (overwrite and isinstance(projections, np.ndarray) and
+    if (overwrite and not any(pad) and
+            isinstance(projections, np.ndarray) and
             projections.dtype == np.float32 and
             projections.flags.c_contiguous and projections.flags.writeable):
         out = projections
     filtered, note = preweight_and_filter(projections, geom, filter_name,
-                                          cutoff, short_scan, out=out)
+                                          cutoff, short_scan, out=out,
+                                          pad=pad)
+    geom = pad_detector(geom, *pad)
     log(f'Redundancy weights: {note}')
     if should_stop is not None and should_stop():
         return None

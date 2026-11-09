@@ -11,6 +11,8 @@ ramp filtered along detector rows, and backprojected with the inverse square
 distance weight.
 """
 
+import dataclasses
+
 import numpy as np
 
 FILTERS = ('ram-lak', 'shepp-logan', 'cosine', 'hamming', 'hann')
@@ -158,25 +160,104 @@ def parker_weights(geom):
     return np.clip(np.nan_to_num(w), 0.0, 1.0)
 
 
+def _detector_halves(geom):
+    """Per projection: the principal point, and how far the detector
+    reaches from it to the left (low u) and right, in pixels, edges
+    included."""
+    pu, _ = geom.principal_point()
+    return pu, pu + 0.5, geom.n_u - 0.5 - pu
+
+
+def _offset_detector(geom):
+    """True when the detector reaches at least a column further on one
+    side of the principal point than on the other in some projection, so
+    that a full scan measures some rays only once."""
+    _, left, right = _detector_halves(geom)
+    return bool(np.any(np.abs(right - left) >= 1.0))
+
+
+def offset_detector_weights(geom):
+    """Full-scan weights for a detector that is off centre (an offset or
+    half-fan scan), shape (n_angles, n_u), after Wang (2002), "X-ray
+    micro-CT with a displaced detector array", Med. Phys. 29, 1634.
+
+    Columns whose mirror image in the principal point is also on the
+    detector are measured twice in a full circle; their weights and their
+    mirrors' add up to one. Columns without a mirror are measured once
+    and get weight 1. The weight changes smoothly (sin^2) over a band at
+    each end of the overlap as wide as the unpaired part, or the whole
+    overlap if that is narrower, so a nearly centred detector keeps 1/2
+    almost everywhere.
+    """
+    pu, left, right = _detector_halves(geom)
+    overlap = np.minimum(left, right)
+    band = np.minimum(overlap, np.abs(right - left))[:, None]
+    # x > 0 on the long side.
+    side = np.where(right >= left, 1.0, -1.0)
+    x = (np.arange(geom.n_u)[None, :] - pu[:, None]) * side[:, None]
+    with np.errstate(divide='ignore', invalid='ignore'):
+        ramp = (np.abs(x) - (overlap[:, None] - band)) / band
+    ramp = np.clip(np.nan_to_num(ramp), 0.0, 1.0)
+    return 0.5 + 0.5 * np.sign(x) * np.sin(np.pi / 2 * ramp) ** 2
+
+
+def offset_padding(geom, short_scan='auto'):
+    """Columns (low, high) to add to each side of the detector before
+    ramp filtering. With an offset detector, points inside the field of
+    view project beyond the short side of the detector in some views, and
+    the ramp filter's response reaches there: without these columns that
+    part of the filtered projection is lost and the reconstruction comes
+    out too bright. (0, 0) for centred detectors and short scans."""
+    if _uses_parker(geom, short_scan) or not _offset_detector(geom):
+        return 0, 0
+    _, left, right = _detector_halves(geom)
+    low = int(np.ceil(max(0.0, float(np.max(right - left)))))
+    high = int(np.ceil(max(0.0, float(np.max(left - right)))))
+    return low, high
+
+
+def pad_detector(geom, low, high):
+    """The same geometry with `low` columns added before column 0 and
+    `high` after the last one."""
+    if not low and not high:
+        return geom
+    return dataclasses.replace(
+        geom, det_center=geom.det_center +
+        (high - low) / 2 * geom.det_u, n_u=geom.n_u + low + high)
+
+
+def _uses_parker(geom, short_scan):
+    coverage, _ = scan_coverage(geom)
+    if short_scan == 'auto':
+        return coverage < 2 * np.pi - 1e-3
+    return bool(short_scan)
+
+
 def redundancy_weights(geom, short_scan='auto'):
-    """Weights that make every ray count once: 1/2 for a full circle,
-    Parker weights for a short scan. Returns (n_angles, n_u) and a string
+    """Weights that make every ray count once: 1/2 for a full circle
+    (offset_detector_weights when the detector is off centre), Parker
+    weights for a short scan. Returns (n_angles, n_u) and a string
     saying which was used.
 
     short_scan: 'auto', True or False.
     """
     coverage, half_fan = scan_coverage(geom)
     full = coverage >= 2 * np.pi - 1e-3
-    if short_scan == 'auto':
-        use_parker = not full
-    else:
-        use_parker = bool(short_scan)
+    use_parker = _uses_parker(geom, short_scan)
     if not use_parker:
         note = 'full scan'
+        if _offset_detector(geom):
+            _, left, right = _detector_halves(geom)
+            columns = 2 * float(np.median(np.minimum(left, right)))
+            note += (f', offset detector weights ({columns:.0f} of '
+                     f'{geom.n_u} columns overlap)')
+            w = offset_detector_weights(geom)
+        else:
+            w = np.full((geom.n_angles, geom.n_u), 0.5)
         if not full:
             note += (f' (warning: only {np.rad2deg(coverage):.1f} degrees '
                      'covered; consider short-scan weights)')
-        return np.full((geom.n_angles, geom.n_u), 0.5), note
+        return w, note
     needed = np.pi + 2 * half_fan
     note = (f'short scan with Parker weights ({np.rad2deg(coverage):.1f} of '
             f'{np.rad2deg(needed):.1f} degrees needed)')
@@ -186,11 +267,16 @@ def redundancy_weights(geom, short_scan='auto'):
 
 
 def preweight_and_filter(projections, geom, filter_name='ram-lak',
-                         cutoff=1.0, short_scan='auto', out=None):
+                         cutoff=1.0, short_scan='auto', out=None,
+                         pad=(0, 0)):
     """Turn raw line-integral projections (n_angles, n_v, n_u) into filtered
     projections ready for FDK backprojection. Every weight except the
     backprojection's own distance weight is folded in here, including the
     angular step, so backprojection is a plain weighted sum.
+
+    pad: (low, high) extra columns of filtered output before column 0 and
+    after the last (see offset_padding); backproject them with
+    pad_detector(geom, low, high).
 
     Returns (filtered float32 array, note about the redundancy weights).
     """
@@ -199,10 +285,12 @@ def preweight_and_filter(projections, geom, filter_name='ram-lak',
         raise ValueError(
             f'Projections have shape {proj.shape}, geometry expects '
             f'{(geom.n_angles, geom.n_v, geom.n_u)}')
+    low, high = (int(p) for p in pad)
     if out is None:
-        out = np.empty(proj.shape, dtype=np.float32)
+        out = np.empty(proj.shape[:2] + (geom.n_u + low + high,),
+                       dtype=np.float32)
 
-    H, n_fft = ramp_kernel(geom.n_u, filter_name, cutoff)
+    H, n_fft = ramp_kernel(geom.n_u + low + high, filter_name, cutoff)
     red, note = redundancy_weights(geom, short_scan)
     dbeta = angular_steps(geom.angles())
     pu, pv = geom.principal_point()
@@ -244,5 +332,9 @@ def preweight_and_filter(projections, geom, filter_name='ram-lak',
         row *= column[None, :]
         F = _fft.rfft(row, n=n_fft, axis=1, **_FFT_KW)
         F *= H
-        out[k] = _fft.irfft(F, n=n_fft, axis=1, **_FFT_KW)[:, :geom.n_u]
+        res = _fft.irfft(F, n=n_fft, axis=1, **_FFT_KW)
+        # Columns before 0 are at the end of the circular result.
+        if low:
+            out[k, :, :low] = res[:, n_fft - low:]
+        out[k, :, low:] = res[:, :geom.n_u + high]
     return out, note
