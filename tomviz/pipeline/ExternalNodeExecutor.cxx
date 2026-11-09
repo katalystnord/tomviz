@@ -272,6 +272,9 @@ QString ExternalNodeExecutor::writeShimTvh5(Node* target,
   targetNodeId = kShimTargetId;
 
   for (auto* input : target->inputPorts()) {
+    if (!input->link() && input->isOptional()) {
+      continue; // no shim port was made for it above
+    }
     auto* srcPort = shimSource->outputPort(input->name());
     auto* dstPort = targetClone->inputPort(input->name());
     if (!srcPort || !dstPort) {

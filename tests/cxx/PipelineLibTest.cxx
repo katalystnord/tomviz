@@ -2304,6 +2304,82 @@ TEST_F(PipelinePythonTest, LegacyPythonTransformExternalOnlyInstallsExecutor)
   delete transform;
 }
 
+TEST_F(PipelinePythonTest, ExternalRunLeavesOptionalInputOut)
+{
+#if defined(Q_OS_WIN)
+  GTEST_SKIP() << "the stand-in CLI below is a POSIX shell script";
+#else
+  // An operator with an unconnected optional dataset input must still
+  // run externally: the shim pipeline sent to the child process has no
+  // port for that input, so it must not be linked there either. A
+  // stand-in tomviz-pipeline copies the shim it is given and fails; the
+  // copy proves the shim was built and the child was started.
+  QTemporaryDir env;
+  ASSERT_TRUE(env.isValid());
+  QDir(env.path()).mkpath(QStringLiteral("bin"));
+  QString shimCopy = QDir(env.path()).filePath(QStringLiteral("shim.tvh5"));
+  auto writeExecutable = [](const QString& path, const QByteArray& text) {
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+      return false;
+    }
+    file.write(text);
+    file.close();
+    return file.setPermissions(file.permissions() | QFileDevice::ExeOwner);
+  };
+  ASSERT_TRUE(writeExecutable(QDir(env.path()).filePath("bin/python"),
+                              "#!/bin/sh\nexit 1\n"));
+  ASSERT_TRUE(writeExecutable(
+    QDir(env.path()).filePath("bin/tomviz-pipeline"),
+    "#!/bin/sh\n"
+    "while [ $# -gt 0 ]; do\n"
+    "  if [ \"$1\" = -s ]; then cp \"$2\" '" +
+      shimCopy.toUtf8() +
+      "'; fi\n"
+      "  shift\n"
+      "done\n"
+      "exit 1\n"));
+
+  QString jsonStr = R"({
+    "name": "TestOp",
+    "label": "Test Operator",
+    "parameters": [
+      { "name": "dark", "type": "dataset", "optional": true }
+    ]
+  })";
+  auto* transform = new LegacyPythonTransform();
+  transform->setJSONDescription(jsonStr);
+  transform->setScript("def transform(dataset, dark=None):\n    pass\n");
+  pipeline->addNode(transform);
+  ASSERT_TRUE(transform->inputPort("dark")->isOptional());
+
+  vtkNew<vtkImageData> image;
+  image->SetDimensions(2, 2, 2);
+  vtkNew<vtkFloatArray> array;
+  array->SetName("scalars");
+  array->SetNumberOfTuples(8);
+  array->FillValue(1.0f);
+  image->GetPointData()->SetScalars(array);
+  auto* source = new SourceNode();
+  source->addOutput("out", PortType::ImageData);
+  pipeline->addNode(source);
+  source->setOutputData("out",
+                        PortData(std::any(std::make_shared<VolumeData>(image)),
+                                 PortType::ImageData));
+  pipeline->createLink(source->outputPort("out"),
+                       transform->inputPort("volume"));
+
+  ExternalNodeExecutor executor(env.path());
+  EXPECT_FALSE(executor.execute(transform)); // the stand-in fails
+  ASSERT_TRUE(QFileInfo::exists(shimCopy));
+
+  // Only the connected input is wired in the shim.
+  auto state = tomviz::Tvh5Format::readState(shimCopy.toStdString());
+  auto links = state.value("pipeline").toObject().value("links").toArray();
+  EXPECT_EQ(links.size(), 1);
+#endif
+}
+
 TEST_F(PipelinePythonTest, PythonSourceV2)
 {
   // Schema-v2 source: declares an ImageData output "volume" and
