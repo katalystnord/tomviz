@@ -133,8 +133,56 @@ def test_streamed_sirt_matches_in_memory_sirt(phantom, tmp_path, voxel):
     err = np.abs(streamed - whole).max() / np.abs(whole).max()
     print(f'voxel {voxel}: {err:.1e} of the peak ({be.description})')
     # On the detector row grid slabs are independent problems: the same
-    # to rounding. Off it the 8 halo slices absorb the coupling.
+    # to rounding. Off it the halo slices absorb the coupling.
     assert err < (1e-6 if voxel == 0.5 else 2e-4), err
+
+
+def test_sirt_halo_only_off_the_row_grid(phantom):
+    from tomviz.conebeam.stream import plan_sirt_slabs, sirt_halo
+    g, vg, _ = small_sirt_case(phantom, 0.5)
+    assert sirt_halo(g, vg) == 0
+    # A shifted volume still on the grid (a whole row), and an offset
+    # detector with the volume moved along.
+    assert sirt_halo(g, VolumeGeometry(vg.shape, vg.voxel_size,
+                                       center=(0.5, 0, 0))) == 0
+    g3 = ParallelGeometry.circular(np.arange(0, 180, 4.0), 0.5, 0.5, 48, 24,
+                                   offset_v=3.0)
+    assert sirt_halo(g3, VolumeGeometry(vg.shape, vg.voxel_size,
+                                        center=(-1.5, 0, 0))) == 0
+    # Off the grid: half a slice off, thinner or thicker slices.
+    assert sirt_halo(g, VolumeGeometry(vg.shape, vg.voxel_size,
+                                       center=(0.15, 0, 0))) == 12
+    _, vg37, _ = small_sirt_case(phantom, 0.37)
+    assert sirt_halo(g, vg37) == 12
+    fine = VolumeGeometry((96, 24, 24), (0.125, 1.0, 1.0))
+    assert sirt_halo(g, fine) == 24
+    # One GPU buffer holds 3 slices, too few for a halo of 8 on each side:
+    # slabs are then sized by memory, not left with one core slice in 17.
+    slabs = plan_sirt_slabs(g, fine, 1_000_000, halo=8,
+                            max_slab_voxels=3 * 24 * 24)
+    assert len(slabs) >= 3
+    assert min(z1 - z0 for z0, z1, *_ in slabs[:-1]) >= 16
+    # On the grid the buffer holds the core alone.
+    slabs = plan_sirt_slabs(g, vg, 1_000_000, max_slab_voxels=3 * 24 * 24)
+    assert all(e0 == z0 and e1 == z1 and z1 - z0 <= 3
+               for z0, z1, e0, e1, *_ in slabs)
+
+
+def test_streamed_sirt_on_the_row_grid_needs_no_halo(phantom, tmp_path):
+    # Each slice on its own detector row: slabs without a halo give
+    # SIRT of the whole volume, to float rounding.
+    from tomviz.conebeam.stream import plan_sirt_slabs
+    from tomviz.projectors.backend import get_backend
+    from tomviz.projectors.sirt import sirt
+    be = get_backend('auto')
+    g, vg, proj = small_sirt_case(phantom, 0.5)
+    budget = 300_000
+    slabs = plan_sirt_slabs(g, vg, budget)
+    assert all(e0 == z0 and e1 == z1 for z0, z1, e0, e1, *_ in slabs)
+    streamed = stream_sirt(g, vg, proj, tmp_path, be, budget)
+    whole = sirt(proj, g, vg, iterations=10, backend=be)
+    np.testing.assert_allclose(streamed, whole,
+                               atol=1e-6 * np.abs(whole).max())
 
 
 def test_streamed_sirt_refuses_cone_beams(tmp_path):

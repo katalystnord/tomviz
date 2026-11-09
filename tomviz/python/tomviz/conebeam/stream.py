@@ -388,43 +388,114 @@ def fdk_stream(source, geom, vol_geom, target, filter_name='ram-lak',
     return t
 
 
-def plan_sirt_slabs(geom, vol_geom, memory_bytes, halo,
+def sirt_halo(geom, vol_geom, tol=1e-5):
+    """Halo slices sirt_stream needs on each side of a slab of a parallel
+    beam whose rays are perpendicular to the rotation axis.
+
+    The forward projector samples each detector row's rays at that row's
+    height (linear between slices) and the backprojector samples each
+    slice at its height on the detector (linear between rows). When every
+    slice centre lies on a detector row and consecutive slices on
+    consecutive rows, each row sees one slice and each slice one row, so
+    slabs are exactly independent problems: no halo (the same result as
+    SIRT of the whole volume, to float rounding). tol is in rows; a row
+    off by e couples a slice to its neighbour with weight e.
+
+    Off the grid, the difference from SIRT of the whole volume falls with
+    the halo but not equally fast for every geometry. Measured with
+    lavapipe on the 24-row test case (row pitch 0.5, 10, 50 and 200
+    iterations), the largest difference as a fraction of the peak:
+
+        slices          halo 4    6        8        10       12
+        0.37 thick      1.1e-2  7.5e-4   4.0e-5   2.9e-6   1.7e-6
+        0.25 thick      2.7e-2  4.0e-3   6.1e-4   9.4e-5   1.5e-5
+        1.0 thick       1.6e-4  4.2e-6   1.7e-7   7.4e-8   0
+        0.5, 0.3 rows   1.7e-2  3.5e-3   6.6e-4   1.2e-4   2.0e-5
+          off the grid
+
+    (the worst over the iteration counts, nearly always 200). The slow
+    cases are slices finer than the rows (coupling reaches about 5 rows,
+    so 10 slices of half a row) and slices as thick as the rows but
+    shifted along them. 12 slices, or 6 rows when the rows are coarser
+    than 2 slices, keeps every case above within 1e-4 of the peak.
+    Slices exactly half a row off the grid are the exception: each row
+    then averages two slices equally, slices alternating up and down
+    are invisible to the data, and the difference stayed at 3e-2 with 12
+    halo slices after 200 iterations (presumably that invisible part, which
+    each slab settles differently). Align the slices to the rows for
+    streamed SIRT."""
+    P = geom.projection_matrices()
+    nz = vol_geom.shape[0]
+    corners = vol_geom.slab_corners(0, 1)[:4]
+    dz = vol_geom.voxel_size[0]
+    # The centres of slices 0 and 1 at the four in-plane corners: v is
+    # affine, so these bound it over the whole volume.
+    pts = np.concatenate([corners, corners])
+    pts[:4, 2] = vol_geom.z_coords()[0]
+    pts[4:, 2] = vol_geom.z_coords()[0] + dz
+    h = np.einsum('kij,cj->kci', P, np.concatenate(
+        [pts, np.ones((8, 1))], axis=1))
+    v = h[:, :, 1] / h[:, :, 2]
+    v0, v1 = v[:, :4], v[:, 4:]
+    if (np.abs(v0 - np.round(v0[0, 0])).max() <= tol and
+            np.abs(np.abs(v1 - v0) - 1).max() <= tol and
+            np.abs(v1 - v1[0, 0]).max() <= tol):
+        return 0
+    rows_per_slice = float(np.abs(P[:, 1, 2]).max()) * dz
+    return int(min(nz, max(12, np.ceil(6 / max(rows_per_slice, 1e-9)))))
+
+
+def plan_sirt_slabs(geom, vol_geom, memory_bytes, halo=None,
                     max_slab_voxels=1 << 27):
     """Slabs (z0, z1, e0, e1, r0, r1) for sirt_stream: core slices z0..z1,
     reconstructed with halo slices e0..e1, from detector rows r0..r1.
+    halo None: sirt_halo(), none when the slices lie on the row grid.
 
     SIRT holds the rows (data, row weights, a residual) and the slab
     (volume, column weights, an update) at once; max_slab_voxels keeps a
     slab within one GPU buffer, so every iteration stays on the GPU
-    (512 MB here, as tomviz.projectors.webgpu allows)."""
+    (512 MB here, as tomviz.projectors.webgpu allows). When the halo
+    would leave a core thinner than the halo on both sides together (at
+    4096 x 4096 slices one buffer holds 8, so 1 core slice in 17 with a
+    halo of 8), slabs are instead sized by memory alone: the halo is then
+    a small part of each slab, and SIRT streams each iteration's data
+    through the GPU instead of keeping it there."""
     nz, ny, nx = vol_geom.shape
     n, n_u = geom.n_angles, geom.n_u
+    if halo is None:
+        halo = sirt_halo(geom, vol_geom)
 
     def extent(z0, z1):
         e0, e1 = max(0, z0 - halo), min(nz, z1 + halo)
         r0, r1 = rows_for(geom, vol_geom, e0, e1)
         return e0, e1, r0, r1
 
-    slabs = []
-    z0 = 0
-    while z0 < nz:
+    def largest(z0, max_voxels):
         lo, hi = 1, nz - z0
         while lo < hi:
             mid = (lo + hi + 1) // 2
             e0, e1, r0, r1 = extent(z0, z0 + mid)
             voxels = (e1 - e0) * ny * nx
             need = 4 * (4 * n * (r1 - r0) * n_u + 4 * voxels)
-            if need <= memory_bytes and voxels <= max_slab_voxels:
+            if need <= memory_bytes and voxels <= max_voxels:
                 lo = mid
             else:
                 hi = mid - 1
+        return lo
+
+    slabs = []
+    z0 = 0
+    while z0 < nz:
+        lo = largest(z0, max_slab_voxels)
+        if lo < min(2 * halo, nz - z0):
+            lo = largest(z0, float('inf'))
         slabs.append((z0, z0 + lo) + extent(z0, z0 + lo))
         z0 += lo
     return slabs
 
 
 def sirt_stream(source, geom, vol_geom, target, iterations=50,
-                relaxation=1.0, nonnegative=True, halo=8, backend='auto',
+                relaxation=1.0, nonnegative=True, halo=None, backend='auto',
                 memory_bytes=None, max_slab_voxels=1 << 27, progress=None,
                 should_stop=None, log=None):
     """SIRT (tomviz.projectors.sirt) from source into target a slab at a
@@ -434,11 +505,10 @@ def sirt_stream(source, geom, vol_geom, target, iterations=50,
     Such rays never leave their slice, so slabs are independent problems
     except where interpolation between detector rows and slices couples
     neighbours. Each slab is reconstructed with halo extra slices on each
-    side and only its own slices are kept; with the slices on the detector
+    side and only its own slices are kept. With the slices on the detector
     row grid (voxel size equal to the row pitch, as by default) slabs are
-    exactly independent. Off the grid, the largest difference from SIRT
-    of the whole volume was 5e-3 of the peak with 4 halo slices, 4e-5
-    with 8 (the default) and 7e-7 with 12, after 10 to 200 iterations.
+    exactly independent and need no halo; off it, halo None picks enough
+    (sirt_halo, which also says which geometries no halo can fix).
     Cone beams couple every slice to every other through each ray, so
     they are not streamed this way.
 
@@ -464,10 +534,14 @@ def sirt_stream(source, geom, vol_geom, target, iterations=50,
         raise ValueError('The output file does not match the volume')
     if memory_bytes is None:
         memory_bytes = default_memory_bytes()
+    if halo is None:
+        halo = sirt_halo(geom, vol_geom)
     slabs = plan_sirt_slabs(geom, vol_geom, memory_bytes, halo,
                             max_slab_voxels)
     log(f'{len(slabs)} slabs of up to '
-        f'{max(z1 - z0 for z0, z1, *_ in slabs)} slices; {be.description}')
+        f'{max(z1 - z0 for z0, z1, *_ in slabs)} slices'
+        + (f' and {halo} halo slices on each side (the slices are off the '
+           'detector row grid)' if halo else '') + f'; {be.description}')
     t = dict(read=0.0, sirt=0.0, write=0.0, total=0.0)
     reader = ThreadPoolExecutor(1)
     writer = ThreadPoolExecutor(1)
