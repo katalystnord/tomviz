@@ -385,3 +385,18 @@ def test_data_exchange_angles(tmp_path):
     # The format: evenly spaced over 180 degrees when theta is missing.
     np.testing.assert_allclose(open_scan(tmp_path / 'none.h5').angles,
                                np.arange(6) * 30.0)
+
+
+def test_stored_angles_must_match_the_projections(scan, tmp_path, capsys):
+    # A file whose angle count differs from its projections is refused,
+    # not reconstructed with evenly spaced angles in their place
+    import h5py
+    _, counts, _ = scan
+    path = tmp_path / 'scan.h5'
+    with h5py.File(path, 'w') as f:
+        f['exchange/data'] = counts.astype(np.float32)
+        f['exchange/theta'] = np.arange(0, 360, 3.0)[:-5]
+    out = tmp_path / 'vol.emd'
+    assert main([str(path), str(out), '--beam', 'cone'] + GEOMETRY) == 1
+    assert '115 angles for 120 projections' in capsys.readouterr().err
+    assert not out.exists()

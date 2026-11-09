@@ -71,7 +71,10 @@ def reconstruct_to_file(path, output, beam='auto', method='fbp',
         n, n_v, n_u = scan.shape
         log(f'{scan.kind}: {n} projections of {n_v} x {n_u}')
         angles = scan.angles
-        if angles is None or len(angles) != n:
+        if angles is not None and len(angles) != n:
+            raise RuntimeError(f'{path}: {len(angles)} angles for {n} '
+                               'projections')
+        if angles is None:
             angles = np.arange(n) * (arc / n)
         if beam == 'auto':
             beam = 'parallel' if scan.kind in PARALLEL_KINDS else 'cone'
