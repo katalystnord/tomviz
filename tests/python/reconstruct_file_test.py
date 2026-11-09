@@ -268,6 +268,28 @@ def test_parallel_beam_data_exchange_with_the_axis_found(tmp_path, method):
     assert rel < 0.01, rel
 
 
+@pytest.mark.parametrize('options,name,units', [
+    (['--beam', 'cone', '--sod', '60', '--sdd', '120', '--pixel-size',
+      '0.5'], 'FDK', '[mm]'),
+    (['--beam', 'parallel', '--pixel-size', '0.5'], 'FBP', '[mm]'),
+    (['--beam', 'parallel', '--method', 'sirt', '--iterations', '2'],
+     'SIRT', '[px]'),   # no pixel size: lengths in pixels
+])
+def test_emd_labelled_with_the_method_and_the_unit(tmp_path, options,
+                                                   name, units):
+    import h5py
+    proj = np.random.default_rng(3).random((12, 8, 16), np.float32)
+    np.save(tmp_path / 'proj.npy', proj)
+    out = tmp_path / 'vol.emd'
+    assert main([str(tmp_path / 'proj.npy'), str(out), '--intensity',
+                 'none', '--arc', '180', '--backend', 'cpu'] + options) == 0
+    with h5py.File(out, 'r') as f:
+        group = f['data/tomography']
+        assert group['data'].attrs['name'] == name
+        assert list(group['tomviz_scalars']) == [name]
+        for dim in ('dim1', 'dim2', 'dim3'):
+            assert group[dim].attrs['units'] == units
+
 def test_integer_counts_in_npy_and_raw(scan, tmp_path):
     # RawStack returns the file's own dtype: uint16 counts must not be
     # corrected in place (that raised a casting error).

@@ -80,9 +80,11 @@ def reconstruct_to_file(path, output, beam='auto', method='fbp',
             pixel_size = float(scan.metadata.get('pixel_size_mm') or 0)
         source = line_integrals(scan, intensity, i0=i0,
                                 dark_level=dark_level, log=log)
+        units = 'mm'
         if beam == 'parallel':
             if pixel_size <= 0:
                 pixel_size = 1.0
+                units = 'px'
                 log('no pixel size in the file: lengths in pixels')
             if find_axis:
                 try:
@@ -117,11 +119,13 @@ def reconstruct_to_file(path, output, beam='auto', method='fbp',
                                 voxel_size)
         nz, ny, nx = vol_geom.shape
         log(f'volume {nz} x {ny} x {nx} voxels of '
-            f'{vol_geom.voxel_size[0]:.4g} mm, {nz * ny * nx * 4 / 1e9:.1f}'
-            ' GB')
+            f'{vol_geom.voxel_size[0]:.4g} {units}, '
+            f'{nz * ny * nx * 4 / 1e9:.1f} GB')
         output = os.fspath(output)
         if output.lower().endswith(('.emd', '.h5', '.hdf5')):
-            target = create_emd(output, vol_geom)
+            name = 'SIRT' if method == 'sirt' else \
+                'FBP' if beam == 'parallel' else 'FDK'
+            target = create_emd(output, vol_geom, units=units, name=name)
         else:
             target = RawStack(output, vol_geom.shape, mode='w')
         try:
