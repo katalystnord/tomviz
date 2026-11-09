@@ -34,20 +34,37 @@ def index_space_rays(geom, vol_geom):
             d_u / scale, d_v / scale), scale
 
 
+# Detector pixels sampled at once by each thread. Every pixel holds about
+# 250 bytes of temporaries, so this caps them near 16 MB per thread
+# whatever the detector size; larger blocks were no faster.
+BLOCK_PIXELS = 1 << 16
+
+
 def _project_one(vol, rays, scale, k, n_u, n_v):
-    """Forward projection k, shape (n_v, n_u)."""
+    """Forward projection k, shape (n_v, n_u), a block of detector rows
+    at a time."""
+    out = np.empty((n_v, n_u), dtype=np.float32)
+    rows = max(1, BLOCK_PIXELS // n_u)
+    for v0 in range(0, n_v, rows):
+        v1 = min(n_v, v0 + rows)
+        out[v0:v1] = _project_rows(vol, rays, scale, k, n_u, v0, v1)
+    return out
+
+
+def _project_rows(vol, rays, scale, k, n_u, v0, v1):
+    """Detector rows v0 to v1 of forward projection k."""
     nz, ny, nx = vol.shape
     sizes = np.array([nx, ny, nz])
     strides = np.array([1, nx, nx * ny])
     flat = vol.ravel()
     o0, o_u, o_v, d0, d_u, d_v = (r[k] for r in rays)
-    iv, iu = np.mgrid[0:n_v, 0:n_u]
+    iv, iu = np.mgrid[v0:v1, 0:n_u]
     iu = iu.ravel().astype(np.float64)
     iv = iv.ravel().astype(np.float64)
     o = o0 + iu[:, None] * o_u + iv[:, None] * o_v
     d = d0 + iu[:, None] * d_u + iv[:, None] * d_v
     dom = np.argmax(np.abs(d), axis=1)
-    out = np.zeros(n_u * n_v, dtype=np.float64)
+    out = np.zeros(len(iu), dtype=np.float64)
     for a in range(3):
         sel = np.nonzero(dom == a)[0]
         if len(sel) == 0:
@@ -78,7 +95,7 @@ def _project_one(vol, rays, scale, k, n_u, n_v):
                                    ci * strides[c], 0)
                     acc += np.where(ok, flat[idx], 0.0) * (wb * wc)
         out[sel] = acc * step
-    return out.reshape(n_v, n_u).astype(np.float32)
+    return out.reshape(v1 - v0, n_u).astype(np.float32)
 
 
 def forward_project(volume, geom, vol_geom, threads=None, progress=None,

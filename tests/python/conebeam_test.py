@@ -232,6 +232,39 @@ def test_fdk_rejects_mismatched_projections(vol_geom):
         fdk(np.zeros((g.n_angles, N_V, N_U + 1)), g, vol_geom)
 
 
+
+@pytest.mark.parametrize('block', [2 * N * N + 7, 5 * N + 3])
+def test_backprojection_blocks_give_the_same_volume(vol_geom, monkeypatch,
+                                                    block):
+    from tomviz.projectors import backproject_cpu
+    g = circular(np.arange(0, 360, 20.0))
+    proj = np.random.default_rng(5).random((g.n_angles, N_V, N_U),
+                                           dtype=np.float32)
+    ref = backproject_cpu.backproject(proj, g, vol_geom, threads=THREADS)
+    # Several slices per block, or a few rows of one slice.
+    monkeypatch.setattr(backproject_cpu, 'BLOCK_VOXELS', block)
+    got = backproject_cpu.backproject(proj, g, vol_geom, threads=THREADS)
+    np.testing.assert_array_equal(got, ref)
+
+
+def test_backprojection_memory_per_thread_is_bounded(vol_geom,
+                                                     monkeypatch):
+    import tracemalloc
+    from tomviz.projectors import backproject_cpu
+    monkeypatch.setattr(backproject_cpu, 'BLOCK_VOXELS', 2048)
+    g = circular(np.arange(0, 360, 60.0))
+    proj = np.ones((g.n_angles, N_V, N_U), np.float32)
+    tracemalloc.start()
+    try:
+        vol = backproject_cpu.backproject(proj, g, vol_geom, threads=4)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    # A slab of 12 slices here; without blocks each thread held about
+    # 120 bytes per voxel of it (3.3 MB), with them per voxel of a block.
+    # Each slab's own result (vol.nbytes / 4) is in flight too.
+    assert peak - 2 * vol.nbytes < 4 * 2048 * 200
+
 # -- preprocessing --------------------------------------------------------
 
 def test_flat_dark_correction_recovers_line_integrals():

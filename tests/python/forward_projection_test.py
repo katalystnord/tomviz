@@ -83,6 +83,37 @@ def test_cancel():
                            should_stop=lambda: True) is None
 
 
+def test_blocks_of_rows_give_the_same_projection(monkeypatch):
+    from tomviz.projectors import forward_cpu
+    g = tilted_cone()
+    vg = g.default_volume(shape=(20, 24, 24))
+    vol = np.random.default_rng(3).random(vg.shape, dtype=np.float32)
+    ref = forward_project(vol, g, vg, threads=2)
+    # Three rows per block, the last block partly filled.
+    monkeypatch.setattr(forward_cpu, 'BLOCK_PIXELS', 3 * g.n_u + 5)
+    np.testing.assert_array_equal(forward_project(vol, g, vg, threads=2),
+                                  ref)
+
+
+def test_memory_per_thread_is_bounded(monkeypatch):
+    import tracemalloc
+    from tomviz.projectors import forward_cpu
+    monkeypatch.setattr(forward_cpu, 'BLOCK_PIXELS', 4096)
+    g = ConeGeometry.circular(np.arange(0, 360, 90), 60, 120, 0.5, 0.5,
+                              256, 256)
+    vg = g.default_volume(shape=(16, 32, 32))
+    vol = np.ones(vg.shape, np.float32)
+    tracemalloc.start()
+    try:
+        out = forward_project(vol, g, vg, threads=4)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    # Without blocks each thread held about 250 bytes per detector pixel
+    # (16 MB here); with them, about that per pixel of a block.
+    assert peak - out.nbytes - vol.nbytes < 4 * 4096 * 600
+
+
 @pytest.mark.parametrize('name', sorted(GEOMETRIES) + ['tilted cone'])
 def test_gpu_matches_cpu(smooth, name):
     be = gpu_backend()

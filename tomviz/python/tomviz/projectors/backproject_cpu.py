@@ -58,22 +58,43 @@ def _bilinear(img, u, v):
     return out
 
 
+# Voxels sampled at once by each thread. Every voxel holds about 120
+# bytes of temporaries, so this caps them near 30 MB per thread whatever
+# the slab or slice size.
+BLOCK_VOXELS = 1 << 18
+
+
 def _backproject_slab(filtered, P, x, y, z, stop):
-    """Backproject every projection into the voxels z (nzs,) x y x x."""
+    """Backproject every projection into the voxels z (nzs,) x y x x, a
+    block of voxels at a time."""
     acc = np.zeros((len(z), len(y), len(x)), dtype=np.float32)
+    nz = max(1, BLOCK_VOXELS // (len(y) * len(x)))
+    ny = len(y) if nz > 1 else max(1, BLOCK_VOXELS // len(x))
+    for z0 in range(0, len(z), nz):
+        for y0 in range(0, len(y), ny):
+            if not _backproject_block(filtered, P, x, y[y0:y0 + ny],
+                                      z[z0:z0 + nz],
+                                      acc[z0:z0 + nz, y0:y0 + ny], stop):
+                return None
+    return acc
+
+
+def _backproject_block(filtered, P, x, y, z, acc, stop):
+    """Add every projection into acc, the voxels z x y x x. False if
+    stopped."""
     X = x[None, None, :]
     Y = y[None, :, None]
     Z = z[:, None, None]
     for k in range(len(P)):
         if stop.is_set():
-            return None
+            return False
         m = P[k]
         den = m[2, 0] * X + m[2, 1] * Y + m[2, 2] * Z + m[2, 3]
         inv = 1.0 / den
         u = (m[0, 0] * X + m[0, 1] * Y + m[0, 2] * Z + m[0, 3]) * inv
         v = (m[1, 0] * X + m[1, 1] * Y + m[1, 2] * Z + m[1, 3]) * inv
         acc += _bilinear(filtered[k], u, v) * (inv * inv).astype(np.float32)
-    return acc
+    return True
 
 
 def backproject(filtered, geom, vol_geom, threads=None, slab=None,
