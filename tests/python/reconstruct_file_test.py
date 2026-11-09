@@ -78,6 +78,38 @@ def test_compressed_multipage_tiff(scan, tmp_path):
     close(vol, reference(g, seen))
 
 
+def _imagej_one_ifd(path, frames):
+    """An ImageJ stack as ImageJ writes one over 4 GB: a single IFD whose
+    description gives the frame count, the frames stored one after another
+    after the first. Written by tifffile, then cut to its first IFD."""
+    import struct
+    import tifffile
+    tifffile.imwrite(path, frames, imagej=True,
+                     metadata={'axes': 'ZYX'})
+    with tifffile.TiffFile(path) as tif:
+        order, ifd = tif.byteorder, tif.pages[0].offset
+    with open(path, 'r+b') as f:
+        f.seek(ifd)
+        n_tags = struct.unpack(order + 'H', f.read(2))[0]
+        f.seek(ifd + 2 + 12 * n_tags)
+        f.write(struct.pack(order + 'I', 0))
+
+
+def test_imagej_stack_with_one_ifd(scan, tmp_path):
+    import tifffile
+    g, counts, seen = scan
+    path = tmp_path / 'stack.tif'
+    _imagej_one_ifd(path, counts)
+    with tifffile.TiffFile(path) as tif:
+        assert len(tif.pages) == 1   # the case: one IFD, many frames
+    src = FrameFiles([path])
+    assert src.shape == counts.shape
+    np.testing.assert_array_equal(src.read_rows(5, 17), counts[:, 5:17])
+    out = tmp_path / 'vol.emd'
+    assert main([str(path), str(out), '--i0', str(I0)] + GEOMETRY) == 0
+    close(emd_volume(out), reference(g, seen))
+
+
 def test_data_exchange_with_flats_and_darks(scan, tmp_path):
     import h5py
     g, counts, _ = scan

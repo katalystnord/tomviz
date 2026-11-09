@@ -45,7 +45,7 @@ class FrameFiles:
                 self.frames.append((path, None, 0, None))
                 continue
             with tifffile.TiffFile(path) as tif:
-                for i, page in enumerate(tif.pages):
+                for i, page, offset in _tiff_frames(tif, path):
                     page_shape = tuple(page.shape)
                     if shape is None:
                         shape, dtype = page_shape, page.dtype
@@ -53,10 +53,7 @@ class FrameFiles:
                         raise ValueError(
                             f'{path} page {i}: {page_shape} pixels, the '
                             f'first frame has {shape}')
-                    plain = page.is_memmappable and len(page_shape) == 2
-                    self.frames.append(
-                        (path, page.dataoffsets[0] if plain else None, i,
-                         tif.byteorder))
+                    self.frames.append((path, offset, i, tif.byteorder))
         if shape is None:   # no TIFF at all: decode the first frame
             first = self._decode(self.frames[0])
             shape, dtype = first.shape, first.dtype
@@ -104,6 +101,32 @@ class FrameFiles:
 
     def close(self):
         pass
+
+
+def _tiff_frames(tif, path):
+    """(page index, page, byte offset of the frame or None) for every frame
+    of an open TIFF. ImageJ writes a stack over 4 GB as a single IFD, with
+    the frame count in its description and the frames stored one after
+    another from the first frame's offset: those are frames of page 0, at
+    offsets past it, found without reading the data."""
+    pages = tif.pages
+    if (tif.is_imagej and len(pages) == 1
+            and int(tif.imagej_metadata.get('images', 1)) > 1):
+        page = pages[0]
+        start = tif.series[0].dataoffset
+        if start is None or len(page.shape) != 2:
+            raise ValueError(
+                f'{path}: an ImageJ stack of '
+                f'{tif.imagej_metadata["images"]} frames in one IFD, '
+                f'which can only be read as uncompressed greyscale frames')
+        step = int(np.prod(page.shape)) * page.dtype.itemsize
+        count = int(np.prod(tif.series[0].shape[:-2]))
+        for k in range(count):
+            yield 0, page, start + k * step
+        return
+    for i, page in enumerate(pages):
+        plain = page.is_memmappable and len(page.shape) == 2
+        yield i, page, page.dataoffsets[0] if plain else None
 
 
 class HDF5Frames:
