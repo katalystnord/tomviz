@@ -95,6 +95,24 @@ def test_gpu_matches_cpu(smooth, name):
         np.testing.assert_allclose(got, ref, atol=2e-5 * abs(ref).max())
 
 
+def test_volume_containing_the_source_is_rejected():
+    # The box reaches 30 past the axis, the source is only 20 away, so
+    # rays would also sum the voxels behind the source. Backprojection
+    # already stops here; forward projection must too.
+    g = ConeGeometry.circular(np.arange(0, 360, 30), 20, 40, 1.0, 1.0,
+                              16, 8)
+    vg = VolumeGeometry((4, 60, 60), 1.0)
+    vol = np.ones(vg.shape, np.float32)
+    with pytest.raises(RuntimeError, match='behind the source'):
+        forward_project(vol, g, vg, threads=1)
+    try:
+        be = gpu_backend()
+    except pytest.skip.Exception:
+        return
+    with pytest.raises(RuntimeError, match='behind the source'):
+        be.forward_project(vol, g, vg)
+
+
 def test_gpu_cancel():
     be = gpu_backend()
     vg = VolumeGeometry((8, 8, 8), 1.0)

@@ -624,7 +624,10 @@ class WgpuBackprojector:
         streams through in slabs of z slices; each sample is counted in
         exactly one slab. Uses the texture kernel when the slices fit
         the device's 3D texture size, else the storage-buffer kernel."""
+        from . import backproject_cpu
         nz, ny, nx = vol_geom.shape
+        backproject_cpu.check_in_front_of_source(
+            geom.projection_matrices(), vol_geom.slab_corners(0, nz))
         if self._texture_fits(nx, ny, 1):
             return self._forward_texture(volume, geom, vol_geom, progress,
                                          should_stop, slab)

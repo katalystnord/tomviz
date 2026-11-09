@@ -18,7 +18,7 @@ import threading
 
 import numpy as np
 
-from .backproject_cpu import default_threads
+from .backproject_cpu import check_in_front_of_source, default_threads
 
 
 def index_space_rays(geom, vol_geom):
@@ -95,6 +95,10 @@ def forward_project(volume, geom, vol_geom, threads=None, progress=None,
     if vol.shape != vol_geom.shape:
         raise ValueError(f'Volume shape {vol.shape} does not match '
                          f'{vol_geom.shape}')
+    # Rays are sampled along their whole line, so a volume reaching
+    # behind a cone-beam source would also be summed there.
+    check_in_front_of_source(geom.projection_matrices(),
+                             vol_geom.slab_corners(0, vol_geom.shape[0]))
     rays, scale = index_space_rays(geom, vol_geom)
     n = geom.n_angles
     out = np.empty((n, geom.n_v, geom.n_u), dtype=np.float32)
