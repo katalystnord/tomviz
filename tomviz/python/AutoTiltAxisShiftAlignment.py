@@ -234,7 +234,36 @@ def opposite_projection_offset(tilt_series, angles, max_pairs=12):
         if lag > n:
             lag -= 2 * n
         offsets.append(lag / 2.0)
-    return float(np.median(offsets))
+    offset = float(np.median(offsets))
+
+    # Check the answer: at the true axis, each projection and its mirrored
+    # partner agree wherever both are on the detector, truncated or not.
+    # When the object is much wider than the detector the correlation can
+    # peak far from the axis instead, and there they do not agree.
+    s = np.arange(n, dtype=np.float64)
+    inside = (s - 2 * offset >= 0) & (s - 2 * offset <= n - 1)
+    agreement = []
+    for k in pick if inside.sum() >= 8 else []:
+        i, j = pairs[k]
+        x = tilt_series[:, :, i].sum(axis=0, dtype=np.float64)[inside]
+        b = tilt_series[:, ::-1, j].sum(axis=0, dtype=np.float64)
+        y = np.interp(s[inside] - 2 * offset, s, b)
+        if x.std() == 0 or y.std() == 0:
+            agreement.append(0.0)
+        else:
+            agreement.append(float(np.corrcoef(x, y)[0, 1]))
+    # Exact, blurred, transmission and moderately noisy test projections
+    # agree to 0.97 or better; answers tens of pixels off, 0.87 or worse.
+    agreement = np.median(agreement) if agreement else 0.0
+    if agreement < 0.9:
+        raise RuntimeError(
+            f'The opposite-projections method found an axis offset of '
+            f'{offset:.1f} pixels, but the projections 180 degrees apart '
+            f'are not mirror images about it (correlation '
+            f'{agreement:.2f}). This happens when the sample is '
+            f'wider than the detector, or the data are very noisy. Use the '
+            f'trial reconstructions method instead.')
+    return offset
 
 
 def wbp2(sinogram, angles, N=None, filter="ramp", interp="linear"):

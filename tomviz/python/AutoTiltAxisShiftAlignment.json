@@ -25,7 +25,7 @@
     {
       "name": "method",
       "label": "Method",
-      "description": "Trial Reconstructions: reconstruct a few slices at whole-pixel shifts from -20 to +20 and keep the sharpest (any scan). Opposite Projections: compare projections 180 degrees apart, which for a parallel beam are mirror images about the axis; sub-pixel, any offset, and fast, but needs such pairs (scans over 180 degrees with both ends, or over 360).",
+      "description": "Trial Reconstructions: reconstruct a few slices at whole-pixel shifts from -20 to +20 and keep the sharpest (any scan). Opposite Projections: compare projections 180 degrees apart, which for a parallel beam are mirror images about the axis; sub-pixel and fast, but needs such pairs (scans over 180 degrees with both ends, or over 360) and most of the sample inside the detector in every view; it stops with an error when the pairs do not match about the axis it finds.",
       "type": "enumeration",
       "default": 0,
       "options": [

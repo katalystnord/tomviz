@@ -14,18 +14,18 @@ DISCS = [(10.0, -5.0, 22.0, 1.0), (-30.0, 18.0, 9.0, 2.5),
          (25.0, 30.0, 6.0, 1.5)]
 
 
-def tilt_series(angles_deg, axis_offset):
+def tilt_series(angles_deg, axis_offset, n_det=N_DET):
     """Exact parallel projections: x along the axis (rows), y across it
     (detector), z the angle; the axis projects axis_offset pixels from
     the detector centre."""
     # Each detector pixel integrates over its width (16 sub-samples), as
     # a real detector does.
     sub = (np.arange(16) + 0.5) / 16 - 0.5
-    s = (np.arange(N_DET)[:, None] + sub[None, :] - (N_DET - 1) / 2 -
+    s = (np.arange(n_det)[:, None] + sub[None, :] - (n_det - 1) / 2 -
          axis_offset)
-    out = np.zeros((N_ROWS, N_DET, len(angles_deg)))
+    out = np.zeros((N_ROWS, n_det, len(angles_deg)))
     for k, a in enumerate(np.radians(angles_deg)):
-        p = np.zeros(N_DET)
+        p = np.zeros(n_det)
         for x0, y0, r, rho in DISCS:
             s0 = x0 * np.cos(a) + y0 * np.sin(a)
             chord = 2 * np.sqrt(np.clip(r ** 2 - (s - s0) ** 2, 0, None))
@@ -62,6 +62,22 @@ def test_finds_the_axis_in_transmission_and_with_blur(module):
     for data in (np.exp(-ts / 40.0), blurred):
         found = module.opposite_projection_offset(data, angles)
         assert found == pytest.approx(7.3, abs=0.01)
+
+
+@pytest.mark.parametrize('angles,offset,n_det', [
+    (np.arange(0, 180.5, 1.0), 7.3, 70),
+    (np.arange(0, 180.5, 1.0), -15.6, 80),
+    (np.arange(0, 360, 1.5), -15.6, 70),
+    (np.arange(0, 360, 1.5), 40.2, 90)])
+def test_refuses_an_object_much_wider_than_the_detector(module, angles,
+                                                        offset, n_det):
+    # The largest disc alone spans 44 px; on these detectors the object
+    # leaves the field of view in most views and the correlation peaks
+    # far from the axis (7.3 came out as -19.0, -15.6 as +10.7). That must
+    # be an error, not a confident wrong shift.
+    ts = tilt_series(angles, offset, n_det)
+    with pytest.raises(RuntimeError, match='trial reconstructions'):
+        module.opposite_projection_offset(ts, angles)
 
 
 def test_needs_opposite_projections(module):
