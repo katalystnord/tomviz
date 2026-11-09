@@ -15,6 +15,7 @@ dataset) carry no geometry, which then comes from parameters.
 
 import glob
 import os
+import re
 
 import numpy as np
 
@@ -79,15 +80,23 @@ def _is_pattern(path):
     return not os.path.exists(path) and any(c in path for c in '*?[')
 
 
+def _numeric_order(name):
+    """Sort key that compares the numbers in file names by value, so
+    proj_2 comes before proj_10 whether or not the numbers are padded."""
+    return [int(part) if part.isdigit() else part.lower()
+            for part in re.split(r'(\d+)', name)]
+
+
 def _tiff_files(path):
     if os.path.isdir(path):
-        files = sorted(os.path.join(path, f) for f in os.listdir(path)
-                       if f.lower().endswith(('.tif', '.tiff')))
+        files = sorted((os.path.join(path, f) for f in os.listdir(path)
+                        if f.lower().endswith(('.tif', '.tiff'))),
+                       key=_numeric_order)
         if not files:
             raise RuntimeError(f'{path}: no TIFF files in the folder')
         return files
     if _is_pattern(path):
-        files = sorted(glob.glob(path))
+        files = sorted(glob.glob(path), key=_numeric_order)
         if not files:
             raise RuntimeError(f'{path}: no files match')
         return files

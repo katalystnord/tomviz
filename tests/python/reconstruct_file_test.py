@@ -385,3 +385,16 @@ def test_data_exchange_angles(tmp_path):
     # The format: evenly spaced over 180 degrees when theta is missing.
     np.testing.assert_allclose(open_scan(tmp_path / 'none.h5').angles,
                                np.arange(6) * 30.0)
+
+
+@pytest.mark.parametrize('pattern', [False, True], ids=['folder', 'glob'])
+def test_tiff_files_in_numeric_order(tmp_path, pattern):
+    # Unpadded numbers: proj_2 comes before proj_10, as the scanner wrote
+    # them, not after it as in alphabetical order
+    import tifffile
+    for k in range(12):
+        tifffile.imwrite(tmp_path / f'proj_{k}.tif',
+                         np.full((3, 4), k, np.float32))
+    path = tmp_path / 'proj_*.tif' if pattern else tmp_path
+    files = open_scan(str(path)).source.files
+    assert [int(f.rsplit('_', 1)[1][:-4]) for f in files] == list(range(12))
