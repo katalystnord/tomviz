@@ -339,6 +339,24 @@ def test_nxtomo_as_diamond_gda_writes_it(tmp_path):
     assert ds.metadata['nxtomo']['sample_detector_distance_mm'] is None
 
 
+@pytest.mark.parametrize('dataset,count', [
+    ('sample/rotation_angle', 5), ('sample/rotation_angle', 9),
+    ('instrument/detector/image_key', 7)])
+def test_nxtomo_count_mismatch_is_a_clear_error(tmp_path, dataset, count):
+    # One angle and one image_key per frame (8 frames here); anything
+    # else must say so, not fail with an IndexError or misplace angles.
+    h5py = pytest.importorskip('h5py')
+    from tomviz.io.formats.nxtomo import NXtomoReader
+    path = write_nxtomo(tmp_path / 'scan.nxs')
+    with h5py.File(path, 'r+') as f:
+        g = f['entry1/tomo_entry']
+        values = g[dataset][()]
+        del g[dataset]
+        g[dataset] = np.resize(values, count)
+    with pytest.raises(ValueError, match=f'{count} .* 8 frames'):
+        NXtomoReader().read(path)
+
+
 def test_other_hdf5_is_not_nxtomo(tmp_path):
     h5py = pytest.importorskip('h5py')
     from tomviz.io.formats.nxtomo import is_nxtomo

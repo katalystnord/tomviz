@@ -125,6 +125,13 @@ class NXtomoReader(Reader):
             units = _text(angles.attrs.get('units', 'degree')).strip()
             scale = _ANGLE.get(units.lower(), 1.0)
             theta = np.asarray(angles[()], dtype=np.float64).ravel() * scale
+            # One angle and one image_key per frame, or which frame is
+            # which cannot be known.
+            for what, values in (('rotation angles', theta),
+                                 ('image_key values', keys)):
+                if len(values) != n:
+                    raise ValueError(f'{path}: {len(values)} {what} for '
+                                     f'{n} frames')
 
             det = g.get('instrument/detector', {})
             px_u = _length_mm(_first(det, ['real_x_pixel_size',
