@@ -38,6 +38,12 @@ public:
   bool isOptional() const;
   void setOptional(bool optional);
 
+  /// A reference input takes an image the operator only consults (a
+  /// flat or dark field), not data the user is looking at. Wiring data
+  /// into it hides that data's displays (hideDisplaysOfReferenceInput).
+  bool isReference() const;
+  void setReference(bool reference);
+
   /// Delivery channel for the upstream payload during executor-driven
   /// runs. The executor calls setHandle() before invoking the consumer
   /// node and clearHandle() after. Sinks that need their input alive
@@ -56,6 +62,7 @@ private:
   PortTypes m_acceptedTypes;
   Link* m_link = nullptr;
   bool m_optional = false;
+  bool m_reference = false;
   std::shared_ptr<PortData> m_handle;
 };
 

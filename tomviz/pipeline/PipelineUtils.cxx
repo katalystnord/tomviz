@@ -195,12 +195,12 @@ void collectDisplays(OutputPort* port, const Link* skip,
   }
 }
 
-// An operator's extra input: a later input port of a transform, as made
-// for dataset parameters. The first input carries the data it works on.
-bool isAuxiliaryInput(InputPort* input)
+// An input of a transform that the operator marks as a reference image.
+// Other inputs, the first one or not, carry data the user works on.
+bool isReferenceInput(InputPort* input)
 {
-  auto* node = input ? qobject_cast<TransformNode*>(input->node()) : nullptr;
-  return node && node->inputPorts().indexOf(input) > 0;
+  return input && input->isReference() &&
+         qobject_cast<TransformNode*>(input->node());
 }
 
 } // namespace
@@ -214,20 +214,20 @@ QSet<LegacyModuleSink*> displaysOf(OutputPort* port, const Link* skip)
   return result;
 }
 
-int hideDisplaysOfAuxiliaryInput(Link* link)
+int hideDisplaysOfReferenceInput(Link* link)
 {
-  if (!link || !isAuxiliaryInput(link->to())) {
+  if (!link || !isReferenceInput(link->to())) {
     return 0;
   }
   auto* port = dataPort(link->from());
   if (!port) {
     return 0;
   }
-  // Leave it alone if it also feeds a transform's main input: then it is
-  // data being worked on, not only a reference image.
+  // Leave it alone if it also feeds a transform's other inputs: then it
+  // is data being worked on, not only a reference image.
   for (auto* other : port->links()) {
     auto* node = other->to() ? other->to()->node() : nullptr;
-    if (qobject_cast<TransformNode*>(node) && !isAuxiliaryInput(other->to())) {
+    if (qobject_cast<TransformNode*>(node) && !isReferenceInput(other->to())) {
       return 0;
     }
   }

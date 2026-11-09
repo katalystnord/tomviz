@@ -385,11 +385,13 @@ void LegacyPythonTransform::parseJSON(bool createPorts, bool applyLabel)
 
       // Dataset parameters become additional input ports, not parameters.
       // With "optional": true the port may stay unconnected and the
-      // operator gets its Python default (None) for it.
+      // operator gets its Python default (None) for it. "reference": true
+      // marks a reference image such as a flat or dark field.
       if (type == "dataset") {
         if (createPorts) {
           auto* port = addInput(name, PortType::ImageData);
           port->setOptional(param.value("optional").toBool(false));
+          port->setReference(param.value("reference").toBool(false));
         }
         m_datasetInputNames.append(name);
         continue;

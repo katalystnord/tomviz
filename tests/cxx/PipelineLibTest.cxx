@@ -1536,7 +1536,8 @@ TEST_F(PipelinePythonTest, DatasetParametersBecomeInputs)
     "label": "Test Operator",
     "parameters": [
       { "name": "flat", "type": "dataset" },
-      { "name": "dark", "type": "dataset", "optional": true }
+      { "name": "dark", "type": "dataset", "optional": true,
+        "reference": true }
     ]
   })";
 
@@ -1548,6 +1549,10 @@ TEST_F(PipelinePythonTest, DatasetParametersBecomeInputs)
   EXPECT_FALSE(transform->inputPort("volume")->isOptional());
   EXPECT_FALSE(transform->inputPort("flat")->isOptional());
   EXPECT_TRUE(transform->inputPort("dark")->isOptional());
+  // "reference": true marks a reference image (a flat or dark field).
+  EXPECT_FALSE(transform->inputPort("volume")->isReference());
+  EXPECT_FALSE(transform->inputPort("flat")->isReference());
+  EXPECT_TRUE(transform->inputPort("dark")->isReference());
 
   delete transform;
 }
@@ -4194,8 +4199,9 @@ TEST_F(PipelineLibTest, OptionalInputMayStayUnconnected)
 TEST_F(PipelineLibTest, WiringAReferenceImageHidesItsDisplays)
 {
   // Projections feed the operator's main input; a flat field feeds only
-  // its extra input. Wiring the flat hides the flat's displays (drawn at
-  // pixel scale next to the data), and nothing else.
+  // an input the operator marks as a reference image. Wiring the flat
+  // hides the flat's displays (drawn at pixel scale next to the data),
+  // and nothing else.
   auto* projections = new SourceNode();
   projections->addOutput("out", PortType::ImageData);
   auto* flat = new SourceNode();
@@ -4225,23 +4231,32 @@ TEST_F(PipelineLibTest, WiringAReferenceImageHidesItsDisplays)
   // The main input: nothing is hidden.
   auto* main = pipeline->createLink(projections->outputPort("out"),
                                     op->inputPort("a"));
-  EXPECT_EQ(hideDisplaysOfAuxiliaryInput(main), 0);
+  EXPECT_EQ(hideDisplaysOfReferenceInput(main), 0);
   EXPECT_TRUE(dataOutline->visibility());
 
-  // The extra input: the flat's displays go, in the group and outside it.
+  // A second input that is not marked as a reference (the second
+  // dataset of Combine Datasets or Image Math, say) is data too.
   auto* extra =
     pipeline->createLink(flat->outputPort("out"), op->inputPort("b"));
-  EXPECT_EQ(hideDisplaysOfAuxiliaryInput(extra), 2);
+  EXPECT_EQ(hideDisplaysOfReferenceInput(extra), 0);
+  EXPECT_TRUE(flatOutline->visibility());
+  EXPECT_TRUE(flatDirect->visibility());
+
+  // A reference input: the flat's displays go, in the group and
+  // outside it.
+  op->inputPort("b")->setReference(true);
+  EXPECT_EQ(hideDisplaysOfReferenceInput(extra), 2);
   EXPECT_FALSE(flatOutline->visibility());
   EXPECT_FALSE(flatDirect->visibility());
   EXPECT_TRUE(dataOutline->visibility());
 
-  // Data that is also some operator's main input keeps its displays.
+  // Data that also feeds some operator's non-reference input keeps its
+  // displays.
   flatOutline->setVisibility(true);
   auto* other = new AddTransform();
   pipeline->addNode(other);
-  pipeline->createLink(flat->outputPort("out"), other->inputPort("a"));
-  EXPECT_EQ(hideDisplaysOfAuxiliaryInput(extra), 0);
+  pipeline->createLink(flat->outputPort("out"), other->inputPort("b"));
+  EXPECT_EQ(hideDisplaysOfReferenceInput(extra), 0);
   EXPECT_TRUE(flatOutline->visibility());
 }
 

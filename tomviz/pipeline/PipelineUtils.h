@@ -55,12 +55,13 @@ OutputPort* dataPort(OutputPort* port, const Link* skip = nullptr);
 QSet<LegacyModuleSink*> displaysOf(OutputPort* port,
                                    const Link* skip = nullptr);
 
-/// Called when the user wires @a link into an operator's extra input (a
-/// dataset parameter such as a flat field, not its first input): if the
-/// dataset feeds nothing but such inputs, its own displays are hidden,
-/// since they are not what the user is looking at and are usually drawn
-/// at a different scale. Returns how many displays were hidden.
-int hideDisplaysOfAuxiliaryInput(Link* link);
+/// Called when the user wires @a link into an operator's reference input
+/// (InputPort::isReference, "reference": true on a dataset parameter,
+/// such as a flat field): if the dataset feeds nothing but such inputs,
+/// its own displays are hidden, since they are not what the user is
+/// looking at and are usually drawn at a different scale. Returns how
+/// many displays were hidden.
+int hideDisplaysOfReferenceInput(Link* link);
 
 } // namespace pipeline
 } // namespace tomviz

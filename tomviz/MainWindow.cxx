@@ -394,9 +394,9 @@ MainWindow::MainWindow(QWidget* parent, Qt::WindowFlags flags)
               return;
             }
 
-            // A dataset wired only into an operator's extra input (a flat
-            // field, say) is a reference image: hide its own displays.
-            pipeline::hideDisplaysOfAuxiliaryInput(link);
+            // A dataset wired only into an operator's reference input (a
+            // flat field, say) is not being looked at: hide its displays.
+            pipeline::hideDisplaysOfReferenceInput(link);
 
             // Check if all required inputs on the destination node are
             // connected. Don't execute until they are.

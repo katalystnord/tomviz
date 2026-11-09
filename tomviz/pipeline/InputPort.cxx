@@ -92,5 +92,15 @@ void InputPort::setOptional(bool optional)
   m_optional = optional;
 }
 
+bool InputPort::isReference() const
+{
+  return m_reference;
+}
+
+void InputPort::setReference(bool reference)
+{
+  m_reference = reference;
+}
+
 } // namespace pipeline
 } // namespace tomviz
