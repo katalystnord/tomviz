@@ -14,6 +14,8 @@ Following the NXtomo application definition
 * ``sample/rotation_angle``: one angle per frame, with ``units``.
 * ``instrument/detector/x_pixel_size``, ``y_pixel_size`` and ``distance``
   (optional, with units); ESRF also writes ``real_x_pixel_size``.
+  ``pixel_size_mm`` in the metadata holds only what the file gives
+  (None otherwise); the spacing then falls back, with a warning.
 
 Like httomo's loader, the first group with ``definition == NXtomo`` is
 used, wherever it is in the file. Projections open as a tilt series, and
@@ -22,6 +24,8 @@ Correction. Every frame's position in the file, its place in the
 acquisition, is kept as ``frame_index`` in the metadata, so flats taken
 before and after the scan can be interpolated over it.
 """
+
+import warnings
 
 import numpy as np
 
@@ -87,6 +91,8 @@ def _length_mm(dataset):
     units = _text(dataset.attrs.get('units', 'm')).strip()
     scale = _LENGTH.get(units)
     if scale is None:
+        warnings.warn(f'{dataset.name}: unknown length units {units!r}, '
+                      'value not used')
         return None
     try:
         value = float(np.ravel(dataset[()])[0])
@@ -123,19 +129,33 @@ class NXtomoReader(Reader):
             keys = np.zeros(n, int) if keys is None else \
                 np.asarray(keys[()]).astype(int).ravel()
             units = _text(angles.attrs.get('units', 'degree')).strip()
-            scale = _ANGLE.get(units.lower(), 1.0)
+            scale = _ANGLE.get(units.lower())
+            if scale is None:
+                warnings.warn(f'{path}: unknown rotation angle units '
+                              f'{units!r}, read as degrees')
+                scale = 1.0
             theta = np.asarray(angles[()], dtype=np.float64).ravel() * scale
 
             det = g.get('instrument/detector', {})
             px_u = _length_mm(_first(det, ['real_x_pixel_size',
                                            'x_pixel_size']))
             px_v = _length_mm(_first(det, ['real_y_pixel_size',
-                                           'y_pixel_size'])) or px_u
-            px_u = px_u or px_v or 1.0
-            px_v = px_v or px_u
+                                           'y_pixel_size']))
+            # The metadata keeps what the file says (None where it says
+            # nothing usable); the spacing needs a value regardless.
+            measured = [px_v, px_u]
+            if px_u is None and px_v is None:
+                warnings.warn(f'{path}: no usable pixel size, spacing set '
+                              'to 1')
+                px_u = px_v = 1.0
+            elif px_u is None or px_v is None:
+                known, other = ('x', 'y') if px_v is None else ('y', 'x')
+                warnings.warn(f'{path}: no usable {other}_pixel_size, '
+                              f'taken equal to {known}_pixel_size')
+                px_u = px_v = px_u or px_v
             metadata = {'nxtomo': {
                 'entry': name,
-                'pixel_size_mm': [px_v, px_u],
+                'pixel_size_mm': measured,
                 'sample_detector_distance_mm': _length_mm(
                     _first(det, ['distance'])),
             }}

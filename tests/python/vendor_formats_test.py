@@ -303,10 +303,38 @@ def test_nxtomo_esrf_layout_radians_and_pixel_size(tmp_path):
     from tomviz.io.formats.nxtomo import NXtomoReader
     path = write_nxtomo(tmp_path / 'scan.nx', entry='entry0000',
                         angle_units='rad', pixel=6.5e-6)
-    ds = wrap(NXtomoReader().read(path))
+    with pytest.warns(UserWarning, match='y_pixel_size.*x_pixel_size'):
+        ds = wrap(NXtomoReader().read(path))
     np.testing.assert_allclose(ds.tilt_angles, [0, 45, 90, 135])
-    assert ds.spacing[0] == pytest.approx(0.0065)
+    assert ds.spacing[0] == ds.spacing[1] == pytest.approx(0.0065)
     assert ds.metadata['nxtomo']['entry'] == 'entry0000'
+    # Only the measured pitch is in the metadata.
+    assert ds.metadata['nxtomo']['pixel_size_mm'] == \
+        [None, pytest.approx(0.0065)]
+
+
+def test_nxtomo_unknown_angle_units_warn(tmp_path):
+    from tomviz.io.formats.nxtomo import NXtomoReader
+    path = write_nxtomo(tmp_path / 'scan.nxs', angle_units='gon')
+    with pytest.warns(UserWarning, match="'gon'.*degrees"):
+        ds = wrap(NXtomoReader().read(path))
+    np.testing.assert_allclose(ds.tilt_angles, [0, 45, 90, 135])
+
+
+def test_nxtomo_unknown_length_units_warn(tmp_path):
+    h5py = pytest.importorskip('h5py')
+    from tomviz.io.formats.nxtomo import NXtomoReader
+    path = write_nxtomo(tmp_path / 'scan.nxs')
+    with h5py.File(path, 'r+') as f:
+        det = f['entry1/tomo_entry/instrument/detector']
+        for name in ('x_pixel_size', 'y_pixel_size'):
+            det[name] = 6.5
+            det[name].attrs['units'] = 'furlong'
+    with pytest.warns(UserWarning) as record:
+        ds = wrap(NXtomoReader().read(path))
+    messages = ' '.join(str(w.message) for w in record)
+    assert "'furlong'" in messages and 'no usable pixel size' in messages
+    assert ds.metadata['nxtomo']['pixel_size_mm'] == [None, None]
 
 
 def test_nxtomo_as_diamond_gda_writes_it(tmp_path):
@@ -331,11 +359,14 @@ def test_nxtomo_as_diamond_gda_writes_it(tmp_path):
             det[name] = f['entry1/scan_identifier']
         g['sample/rotation_angle'] = np.array([0, 0, -90.0, 0.0, 90.0])
     assert is_nxtomo(str(path))
-    result = NXtomoReader().read(str(path))
+    with pytest.warns(UserWarning, match='no usable pixel size'):
+        result = NXtomoReader().read(str(path))
     ds = wrap(result)
     assert ds.active_scalars.shape == (ROWS, COLS, 3)
     np.testing.assert_allclose(ds.tilt_angles, [-90, 0, 90])
-    assert ds.metadata['nxtomo']['pixel_size_mm'] == [1.0, 1.0]
+    # No pixel size in the file: spacing 1, and the metadata says unknown.
+    assert ds.spacing[0] == ds.spacing[1] == 1.0
+    assert ds.metadata['nxtomo']['pixel_size_mm'] == [None, None]
     assert ds.metadata['nxtomo']['sample_detector_distance_mm'] is None
 
 
