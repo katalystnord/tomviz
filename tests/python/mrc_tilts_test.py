@@ -115,3 +115,29 @@ def test_wrong_count_or_nothing_gives_none(tmp_path):
     assert tilt_angles(path, len(ANGLES)) is None
     (tmp_path / 'a.rawtlt').write_text('1\n2\n')
     assert tilt_angles(path, len(ANGLES)) is None
+
+
+@pytest.mark.parametrize('value', [0.0, 12.5])
+def test_fei_header_without_tilt_information(tmp_path, value):
+    # Single-tilt FEI acquisitions (and stacks that are not tilt series)
+    # fill "Alpha tilt" with one value for every image.
+    path = write_mrc(tmp_path / 'a.mrc', exttyp=b'FEI2',
+                     ext=fei_ext([value] * len(ANGLES)))
+    assert tilt_angles(path, len(ANGLES)) is None
+
+
+def test_serialem_header_with_zero_tilts(tmp_path):
+    ext = bytes(14 * len(ANGLES))
+    path = write_mrc(tmp_path / 'a.st', exttyp=b'SERI', ext=ext, nint=14,
+                     nreal=61)
+    assert tilt_angles(path, len(ANGLES)) is None
+
+
+def test_zero_header_tilts_fall_through_to_mdoc(tmp_path):
+    path = write_mrc(tmp_path / 'a.mrc', exttyp=b'FEI2',
+                     ext=fei_ext([0.0] * len(ANGLES)))
+    lines = []
+    for z, a in enumerate(ANGLES):
+        lines += [f'[ZValue = {z}]', f'TiltAngle = {a}']
+    (tmp_path / 'a.mrc.mdoc').write_text('\n'.join(lines) + '\n')
+    assert tilt_angles(path, len(ANGLES)) == pytest.approx(ANGLES)

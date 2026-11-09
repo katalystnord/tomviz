@@ -24,7 +24,8 @@ programs put them in one of these places, all tried here:
 * IMOD's ``<name>.rawtlt`` (raw angles) or ``<name>.tlt``: one or more
   numbers per line.
 
-Only a list with exactly one angle per image is used.
+Only a list with exactly one angle per image is used. A header that
+gives every image the same angle (usually 0) has no tilt information.
 """
 
 import math
@@ -111,14 +112,19 @@ def header_angles(path):
         ext = f.read(nsymbt)
     if len(ext) < nsymbt:
         return None
+    angles = None
     if exttyp in (b'FEI1', b'FEI2'):
-        return _fei_angles(ext, nz, bo)
-    if exttyp == b'SERI':
-        return _serialem_angles(ext, nz, nint, nreal, bo)
-    if exttyp in (b'\0\0\0\0', b'    ', b'MRCO', b'AGAR') and nreal == 32 \
-            and nint == 0 and nsymbt >= 128 * nz:
-        return _legacy_fei_angles(ext, nz, bo)
-    return None
+        angles = _fei_angles(ext, nz, bo)
+    elif exttyp == b'SERI':
+        angles = _serialem_angles(ext, nz, nint, nreal, bo)
+    elif exttyp in (b'\0\0\0\0', b'    ', b'MRCO', b'AGAR') and \
+            nreal == 32 and nint == 0 and nsymbt >= 128 * nz:
+        angles = _legacy_fei_angles(ext, nz, bo)
+    # Headers are written for every acquisition, tilt series or not: one
+    # angle for every image (usually 0) means no tilt information.
+    if angles is None or len(set(angles)) == 1:
+        return None
+    return angles
 
 
 def _fei_angles(ext, nz, bo):
@@ -153,8 +159,5 @@ def _serialem_angles(ext, nz, nint, nreal, bo):
 
 
 def _legacy_fei_angles(ext, nz, bo):
-    angles = [struct.unpack(bo + 'f', ext[i * 128:i * 128 + 4])[0]
-              for i in range(nz)]
-    if not any(angles):
-        return None
-    return angles
+    return [struct.unpack(bo + 'f', ext[i * 128:i * 128 + 4])[0]
+            for i in range(nz)]
