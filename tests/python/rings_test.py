@@ -112,6 +112,26 @@ def test_threads_progress_out_and_stop(scan):
     assert remove_rings(clean, should_stop=lambda: True) is None
 
 
+def test_blocks_of_rows_and_memory(scan, monkeypatch):
+    import tracemalloc
+    from tomviz.conebeam import rings
+    _, _, clean = scan
+    several = remove_rings(clean, threads=2)   # two rows per block
+    # One detector row per block: the same result, and each thread holds
+    # temporaries for one row only (about 8 rows' worth before).
+    monkeypatch.setattr(rings, 'BLOCK_VALUES',
+                        clean.shape[0] * clean.shape[2])
+    tracemalloc.start()
+    try:
+        one = remove_rings(clean, threads=2)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    np.testing.assert_array_equal(one, several)
+    row = clean.shape[0] * clean.shape[2] * 4
+    assert peak - one.nbytes < 2 * 12 * row
+
+
 def test_callbacks_only_on_the_calling_thread(scan):
     # Tomviz progress objects are not meant to be poked from pool threads.
     import threading

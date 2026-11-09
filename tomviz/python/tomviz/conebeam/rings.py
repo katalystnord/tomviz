@@ -33,6 +33,11 @@ import numpy as np
 
 from ..projectors.backproject_cpu import default_threads
 
+# Sinogram values a thread works on at once. Each holds about eight more
+# float32 values' worth of temporaries, so this keeps a thread under 40 MB
+# (one row at a time from 720 x 1024 up; that was also the fastest).
+BLOCK_VALUES = 1 << 20
+
 
 def _sorted_median(block, size):
     """Sort each column of a (n_angles, rows, n_u) block over angle,
@@ -123,7 +128,8 @@ def remove_rings(projections, size=None, sigma=3.0, dead=True, threads=None,
         out = np.empty(proj.shape, dtype=np.float32)
     threads = threads or default_threads()
 
-    rows = max(1, min(16, n_v // max(1, threads)))
+    rows = max(1, min(16, n_v // max(1, threads),
+                      BLOCK_VALUES // (n_a * n_u)))
     chunks = [slice(r, min(r + rows, n_v)) for r in range(0, n_v, rows)]
     # progress() and should_stop() are only called from this thread;
     # workers see cancellation through the event.

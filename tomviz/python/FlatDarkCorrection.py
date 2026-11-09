@@ -78,17 +78,22 @@ def transform(dataset, flat=None, dark=None, line_integrals=True,
                    if dark is not None else None)
 
     frames = np.moveaxis(projections, 2, 0)
+    # Write straight into the Fortran-ordered array Tomviz keeps, instead
+    # of a C-ordered stack and then a second full copy.
+    result = np.empty(projections.shape, dtype=np.float32, order='F')
+    out = np.moveaxis(result, 2, 0)
     try:
         if flat_mode == 'interpolate' and np.ndim(flat_frames) == 3:
             flat_pos, proj_pos = _interpolation_positions(
                 dataset, flat, len(flat_frames), len(frames), flats_before)
-            out = flat_dark_correct_interpolated(
+            flat_dark_correct_interpolated(
                 frames, flat_frames, flat_pos, proj_pos, dark=dark_frames,
-                log=line_integrals, min_transmission=min_transmission)
+                log=line_integrals, min_transmission=min_transmission,
+                out=out)
         else:
-            out = flat_dark_correct(frames, flat=flat_frames,
-                                    dark=dark_frames, log=line_integrals,
-                                    min_transmission=min_transmission)
+            flat_dark_correct(frames, flat=flat_frames, dark=dark_frames,
+                              log=line_integrals,
+                              min_transmission=min_transmission, out=out)
     except ValueError as e:
         raise RuntimeError(str(e)) from e
-    dataset.active_scalars = np.asfortranarray(np.moveaxis(out, 0, 2))
+    dataset.active_scalars = result

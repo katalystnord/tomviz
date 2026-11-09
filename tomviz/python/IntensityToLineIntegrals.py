@@ -21,15 +21,19 @@ def transform(dataset, i0=0.0, air_percentile=99.5, dark_level=0.0,
     if i0 > 0:
         flat = np.float32(i0)
     else:
-        # One open-beam level per projection, from its brightest pixels.
-        levels = np.percentile(frames.reshape(len(frames), -1),
-                               air_percentile, axis=1)
+        # One open-beam level per projection, from its brightest pixels;
+        # a frame at a time, since reshaping the stack would copy it.
+        levels = np.array([np.percentile(f, air_percentile)
+                           for f in frames])
         flat = levels.astype(np.float32)[:, None, None]
     if np.any(np.asarray(flat) <= dark_level):
         raise RuntimeError('The open-beam intensity must be above the dark '
                            'level')
 
-    out = np.empty(frames.shape, dtype=np.float32)
+    # Write straight into the Fortran-ordered array Tomviz keeps, instead
+    # of a C-ordered stack and then a second full copy.
+    result = np.empty(projections.shape, dtype=np.float32, order='F')
+    out = np.moveaxis(result, 2, 0)
     if np.ndim(flat) == 0:
         flat_dark_correct(frames, flat=flat, dark=dark_level,
                           min_transmission=min_transmission, out=out)
@@ -39,4 +43,4 @@ def transform(dataset, i0=0.0, air_percentile=99.5, dark_level=0.0,
                               dark=dark_level,
                               min_transmission=min_transmission,
                               out=out[k:k + 1])
-    dataset.active_scalars = np.asfortranarray(np.moveaxis(out, 0, 2))
+    dataset.active_scalars = result

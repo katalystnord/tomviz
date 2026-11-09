@@ -22,12 +22,16 @@ class RemoveRingArtifactsOperator(tomviz.operators.CancelableOperator):
         def progress(fraction):
             self.progress.value = int(round(100 * fraction))
 
+        # Write straight into the Fortran-ordered array Tomviz keeps,
+        # instead of a C-ordered stack and then a second full copy.
+        result = np.empty(tilt_series.shape, dtype=np.float32, order='F')
         try:
             out = remove_rings(frames, size=size or None, sigma=sigma,
                                dead=dead_pixels, progress=progress,
-                               should_stop=lambda: self.canceled)
+                               should_stop=lambda: self.canceled,
+                               out=np.moveaxis(result, 2, 0))
         except ValueError as e:
             raise RuntimeError(str(e)) from e
         if out is None:
             return
-        dataset.active_scalars = np.asfortranarray(np.moveaxis(out, 0, 2))
+        dataset.active_scalars = result

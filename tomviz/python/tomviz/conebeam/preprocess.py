@@ -109,12 +109,13 @@ def flat_weights(group_positions, projection_positions):
 
 def flat_dark_correct_interpolated(projections, flat_frames, flat_positions,
                                    projection_positions, dark=None,
-                                   log=True, min_transmission=1e-6):
+                                   log=True, min_transmission=1e-6,
+                                   out=None):
     """Flat-field correction with the flat for each projection
     interpolated between the flat groups taken before, during and after
     the scan (the beam drifts over a long synchrotron scan). Positions are
     frame numbers in the acquisition, or any monotonic stand-in for time.
-    Returns a new float32 stack like flat_dark_correct."""
+    Returns a float32 stack like flat_dark_correct (out, if given)."""
     proj = np.asarray(projections)
     if proj.ndim != 3:
         raise ValueError('Projections must be a 3D stack of frames')
@@ -125,7 +126,8 @@ def flat_dark_correct_interpolated(projections, flat_frames, flat_positions,
     lo, hi, w = flat_weights(centres, projection_positions)
     if len(w) != len(proj):
         raise ValueError('One position per projection is needed')
-    out = np.empty(proj.shape, dtype=np.float32)
+    if out is None:
+        out = np.empty(proj.shape, dtype=np.float32)
     for k in range(len(proj)):
         flat = (1 - w[k]) * groups[lo[k]] + w[k] * groups[hi[k]]
         flat_dark_correct(proj[k:k + 1], flat=flat, dark=dark, log=log,

@@ -139,6 +139,33 @@ def test_intensity_to_line_integrals(line_integrals, i0):
                        atol=1e-3)
 
 
+@pytest.mark.parametrize('name', ['FlatDarkCorrection',
+                                  'IntensityToLineIntegrals'])
+@pytest.mark.parametrize('i0', [1000.0, 0.0])
+def test_preprocessing_writes_the_output_once(line_integrals, name, i0):
+    # Straight into the Fortran-ordered result: no C-ordered stack and
+    # second full copy (and no copy of the input to estimate I0).
+    import tracemalloc
+    raw = to_tomviz(1000.0 * np.exp(-line_integrals))
+    ds = make_dataset(raw, ANGLES)
+    module = load_operator_module(name)
+    if name == 'FlatDarkCorrection':
+        kw = dict(flat=make_dataset(np.full((N_V, N_U, 1), 1000.0,
+                                            np.float32, order='F')))
+    else:
+        kw = dict(i0=i0)
+    tracemalloc.start()
+    try:
+        module.transform(ds, **kw)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    out = ds.active_scalars
+    assert out.flags.f_contiguous
+    np.testing.assert_allclose(out, to_tomviz(line_integrals), atol=1e-3)
+    assert peak < 1.5 * out.nbytes
+
+
 def test_fdk_operator_circular(phantom, line_integrals):
     ds = make_dataset(to_tomviz(line_integrals), ANGLES)
     result = run_fdk(ds, volume_size_xy=40, volume_size_axial=36,
