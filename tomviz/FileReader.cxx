@@ -28,7 +28,11 @@
 #include <vtkTIFFReader.h>
 #include <vtkXMLImageDataReader.h>
 
+#include <QDateTime>
 #include <QFileInfo>
+#include <QJsonDocument>
+
+#include <vector>
 
 namespace tomviz {
 
@@ -222,23 +226,100 @@ QVariantMap hdf5OptionsFromJson(const QJsonObject& options)
 namespace {
 ReadResult readAllParts(const QStringList& fileNames,
                         const QJsonObject& options);
+
+/// The parts of a file read during a FileReadScope that no dataset has
+/// asked for yet, keyed by the file(s), their modification times and
+/// the reader options other than "part".
+struct UnclaimedParts
+{
+  QString key;
+  ReadResult result;
+  QStringList parts;
+};
+
+thread_local int t_fileReadScopes = 0;
+thread_local std::vector<UnclaimedParts> t_unclaimedParts;
+
+QString readKey(const QStringList& fileNames, QJsonObject options)
+{
+  options.remove(QStringLiteral("part"));
+  QString key = QJsonDocument(options).toJson(QJsonDocument::Compact);
+  for (const auto& name : fileNames) {
+    QFileInfo info(name);
+    key += QLatin1Char('\n') + info.absoluteFilePath() +
+           QLatin1Char('|') +
+           QString::number(info.lastModified().toMSecsSinceEpoch()) +
+           QLatin1Char('|') + QString::number(info.size());
+  }
+  return key;
+}
+
 } // namespace
+
+FileReadScope::FileReadScope()
+{
+  ++t_fileReadScopes;
+}
+
+FileReadScope::~FileReadScope()
+{
+  if (--t_fileReadScopes == 0) {
+    t_unclaimedParts.clear();
+  }
+}
 
 ReadResult readImageData(const QStringList& fileNames,
                          const QJsonObject& options)
 {
-  ReadResult result = readAllParts(fileNames, options);
   // options["part"] picks a file's flat or dark frames instead of its
   // data, so those can be datasets of their own that re-read themselves.
-  const QString part = options.value("part").toString();
-  if (part.isEmpty() || part == QLatin1String("data")) {
-    return result;
+  QString part = options.value("part").toString();
+  if (part.isEmpty()) {
+    part = QStringLiteral("data");
   }
-  ReadResult partResult;
-  partResult.imageData =
-    part == QLatin1String("flat") ? result.whiteData : result.darkData;
-  partResult.readerProperties = result.readerProperties;
-  return partResult;
+  auto pick = [&part](const ReadResult& all) {
+    if (part == QLatin1String("data")) {
+      return all;
+    }
+    ReadResult partResult;
+    partResult.imageData =
+      part == QLatin1String("flat") ? all.whiteData : all.darkData;
+    partResult.readerProperties = all.readerProperties;
+    return partResult;
+  };
+
+  // Within a FileReadScope (a state load), the datasets of one file
+  // share a single read: each takes its part from it once.
+  QString key;
+  if (t_fileReadScopes > 0) {
+    key = readKey(fileNames, options);
+    for (auto it = t_unclaimedParts.begin(); it != t_unclaimedParts.end();
+         ++it) {
+      if (it->key == key && it->parts.removeOne(part)) {
+        ReadResult result = pick(it->result);
+        if (it->parts.isEmpty()) {
+          t_unclaimedParts.erase(it);
+        }
+        return result;
+      }
+    }
+  }
+
+  ReadResult all = readAllParts(fileNames, options);
+  if (t_fileReadScopes > 0 && all.imageData) {
+    QStringList parts = { QStringLiteral("data") };
+    if (all.whiteData) {
+      parts << QStringLiteral("flat");
+    }
+    if (all.darkData) {
+      parts << QStringLiteral("dark");
+    }
+    parts.removeOne(part);
+    if (!parts.isEmpty()) {
+      t_unclaimedParts.push_back({ key, all, parts });
+    }
+  }
+  return pick(all);
 }
 
 namespace {

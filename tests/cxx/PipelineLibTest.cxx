@@ -1910,6 +1910,85 @@ with h5py.File(path, 'w') as f:
   EXPECT_EQ(all.darkData->GetScalarRange()[1], 11.0);
 }
 
+TEST_F(PipelinePythonTest, StateLoadReadsAnNxtomoFileOnce)
+{
+  // An NXtomo file opens as three datasets (projections, flats, darks).
+  // Reloading a state with all three reads the file once, not once per
+  // dataset.
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("scan.nxs");
+  {
+    py::gil_scoped_acquire gil;
+    py::dict scope;
+    scope["path"] = path.toStdString();
+    py::exec(R"(
+import h5py
+import numpy as np
+import tomviz.io.formats.nxtomo as nxtomo
+keys = np.array([2, 1, 1, 0, 0, 0])
+with h5py.File(path, 'w') as f:
+    g = f.create_group('entry1/tomo_entry')
+    g['definition'] = b'NXtomo'
+    g['instrument/detector/data'] = np.stack(
+        [np.full((3, 4), 5 * k + 1, np.uint16) for k in keys])
+    g['instrument/detector/image_key'] = keys
+    g['sample/rotation_angle'] = np.array([0, 0, 0, 0, 60, 120.0])
+if not hasattr(nxtomo.NXtomoReader, '_unpatched_read'):
+    nxtomo.NXtomoReader._unpatched_read = nxtomo.NXtomoReader.read
+    def read(self, path):
+        nxtomo.NXtomoReader.reads += 1
+        return nxtomo.NXtomoReader._unpatched_read(self, path)
+    nxtomo.NXtomoReader.read = read
+nxtomo.NXtomoReader.reads = 0
+)",
+             scope, scope);
+  }
+  auto reads = []() {
+    py::gil_scoped_acquire gil;
+    return py::module_::import("tomviz.io.formats.nxtomo")
+      .attr("NXtomoReader")
+      .attr("reads")
+      .cast<int>();
+  };
+
+  for (const QString part : { "", "flat", "dark" }) {
+    auto* node = new ReaderSourceNode();
+    node->setFileNames({ path });
+    if (!part.isEmpty()) {
+      node->setReaderOptions({ { "part", part } });
+    }
+    ASSERT_TRUE(node->execute());
+    pipeline->addNode(node);
+  }
+  EXPECT_EQ(reads(), 3);
+
+  QJsonObject state;
+  ASSERT_TRUE(PipelineStateIO::save(pipeline, state));
+  Pipeline restored;
+  ASSERT_TRUE(PipelineStateIO::load(&restored, state));
+  EXPECT_EQ(reads(), 4);
+
+  // Each dataset still gets its own part.
+  ASSERT_EQ(restored.nodes().size(), 3);
+  QList<vtkImageData*> images;
+  for (auto* node : restored.nodes()) {
+    auto vol = node->outputPort("volume")->data().value<VolumeDataPtr>();
+    ASSERT_TRUE(vol && vol->isValid());
+    images.append(vol->imageData());
+  }
+  int dims[3];
+  images[0]->GetDimensions(dims);
+  EXPECT_EQ(dims[2], 3);
+  EXPECT_EQ(images[1]->GetScalarRange()[1], 6.0);
+  EXPECT_EQ(images[2]->GetScalarRange()[1], 11.0);
+
+  // A later read, outside a state load, reads the file again.
+  ASSERT_TRUE(tomviz::readImageData({ path }, { { "part", "flat" } })
+                .imageData);
+  EXPECT_EQ(reads(), 5);
+}
+
 TEST_F(PipelinePythonTest, VeloxEmdIsReadAsVelox)
 {
   // .emd files from Thermo Fisher Velox are recognised before the

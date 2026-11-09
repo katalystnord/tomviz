@@ -55,8 +55,23 @@ struct ReadResult
 ///   "subsampleSettings" (object) — forwarded to HDF5 readers
 ///   "reader"            (object) — ParaView reader descriptor
 ///                                  ({"name": "...", ...properties})
+///   "part"              (string) "data" (default), "flat" or "dark"
 ReadResult readImageData(const QStringList& fileNames,
                          const QJsonObject& options = QJsonObject());
+
+/// While one of these is alive on a thread (a state load), the datasets
+/// made from one file share a single read of it: the projections, flat
+/// and dark frames of a file read once each take their part, instead of
+/// each reading the whole file again. Unclaimed parts are dropped when
+/// the outermost scope ends.
+class FileReadScope
+{
+public:
+  FileReadScope();
+  ~FileReadScope();
+  FileReadScope(const FileReadScope&) = delete;
+  FileReadScope& operator=(const FileReadScope&) = delete;
+};
 
 } // namespace tomviz
 

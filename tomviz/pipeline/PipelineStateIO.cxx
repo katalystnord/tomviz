@@ -3,6 +3,7 @@
 
 #include "PipelineStateIO.h"
 
+#include "FileReader.h"
 #include "InputPort.h"
 #include "Link.h"
 #include "Node.h"
@@ -243,7 +244,10 @@ bool PipelineStateIO::load(Pipeline* pipeline, const QJsonObject& state,
   // deterministic volumes for SphereSource, etc.) is present on the
   // output port even when the caller declines auto-execute. Matches
   // LegacyStateLoader, which resolves source data synchronously
-  // inside buildSource() via LoadDataReaction::loadData.
+  // inside buildSource() via LoadDataReaction::loadData. A file whose
+  // projections, flat and dark frames are separate datasets is read once
+  // for all of them.
+  FileReadScope readOnce;
   for (auto* node : pipeline->nodes()) {
     if (!dynamic_cast<SourceNode*>(node)) {
       continue;
