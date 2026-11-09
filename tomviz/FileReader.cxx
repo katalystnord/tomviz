@@ -134,7 +134,8 @@ QVector<double> mrcTiltAngles(const QString& fileName, int count)
 /// tomviz.io.formats.<module>.<check>(path) says whether the file is one
 /// of them, and <reader> reads it (data, and flat and dark frames when
 /// present). False when the file is not one of them, or Python is not
-/// running, so other readers can try.
+/// running, so other readers can try. True with result.error set when it
+/// is one of them but the reader failed: other readers must not try it.
 bool readWithPythonFormat(const QString& moduleName, const QString& check,
                           const QString& readerName, const QString& fileName,
                           ReadResult& result)
@@ -159,16 +160,18 @@ bool readWithPythonFormat(const QString& moduleName, const QString& check,
     Python::checkForPythonError();
     return false;
   }
+  result.error = QString("%1 could not read %2").arg(readerName, fileName);
   auto cls = module.findFunction(readerName);
   auto instance = cls.isValid() ? cls.call() : Python::Object();
   if (!instance.isValid()) {
     Python::checkForPythonError();
-    return false;
+    return true;
   }
   auto parts = PythonReader(instance).readAll(fileName);
   if (!parts.data) {
-    return false;
+    return true;
   }
+  result.error.clear();
   result.imageData = parts.data;
   result.darkData = parts.dark;
   result.whiteData = parts.flat;

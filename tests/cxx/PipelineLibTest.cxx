@@ -1910,6 +1910,36 @@ with h5py.File(path, 'w') as f:
   EXPECT_EQ(all.darkData->GetScalarRange()[1], 11.0);
 }
 
+TEST_F(PipelinePythonTest, NxtomoReadErrorIsNotPassedToOtherReaders)
+{
+  // An NXtomo file the NXtomo reader cannot read (here 5 angles for 6
+  // frames) fails with that reader's error. It must not go on to the
+  // generic HDF5 reader, which would open the raw frames as a volume or
+  // ask which "volumes" to load.
+  QTemporaryDir dir;
+  ASSERT_TRUE(dir.isValid());
+  const QString path = dir.filePath("scan.nxs");
+  {
+    py::gil_scoped_acquire gil;
+    py::dict scope;
+    scope["path"] = path.toStdString();
+    py::exec(R"(
+import h5py
+import numpy as np
+with h5py.File(path, 'w') as f:
+    g = f.create_group('entry1/tomo_entry')
+    g['definition'] = b'NXtomo'
+    g['instrument/detector/data'] = np.ones((6, 3, 4), np.uint16)
+    g['instrument/detector/image_key'] = np.zeros(6, int)
+    g['sample/rotation_angle'] = np.arange(5.0)
+)",
+             scope, scope);
+  }
+  auto r = tomviz::readImageData({ path });
+  EXPECT_FALSE(r.imageData);
+  EXPECT_FALSE(r.error.isEmpty());
+}
+
 TEST_F(PipelinePythonTest, VeloxEmdIsReadAsVelox)
 {
   // .emd files from Thermo Fisher Velox are recognised before the
