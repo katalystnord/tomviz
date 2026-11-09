@@ -30,7 +30,7 @@ import re
 
 import numpy as np
 
-from tomviz.io import FileType, Reader, image_from_frames
+from tomviz.io import FileType, Frames, Reader, image_from_frames
 
 
 def read_xtekct(path):
@@ -149,7 +149,7 @@ class NikonReader(Reader):
         angles, metadata = scan_metadata(path, params, recon_params)
 
         import tifffile
-        frames = tifffile.imread(projection_files(path, params))
+        frames = Frames(projection_files(path, params), tifffile.imread)
         return image_from_frames(
             frames, (metadata['geometry']['pixel_size_v'],
                      metadata['geometry']['pixel_size_u']),

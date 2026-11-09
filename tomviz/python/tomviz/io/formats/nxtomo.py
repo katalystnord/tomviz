@@ -25,7 +25,7 @@ before and after the scan can be interpolated over it.
 
 import numpy as np
 
-from tomviz.io import FileType, Reader, image_from_frames
+from tomviz.io import FileType, Frames, Reader, image_from_frames
 
 PROJECTION, FLAT, DARK = 0, 1, 2
 
@@ -97,6 +97,22 @@ def _length_mm(dataset):
     return value * scale if np.isfinite(value) and value > 0 else None
 
 
+def _frame_loader(data):
+    """Reads frame k of an HDF5 dataset. When a chunk holds several
+    frames, reads the whole chunk once: h5py's 1 MiB chunk cache holds
+    none of a large chunk, so it would be decompressed once per frame."""
+    rows = data.chunks[0] if data.chunks else 1
+    block = {'start': None}
+
+    def load(k):
+        start = k - k % rows
+        if block['start'] != start:
+            block['start'] = start
+            block['frames'] = data[start:start + rows]
+        return block['frames'][k - start]
+    return load
+
+
 class NXtomoReader(Reader):
 
     @staticmethod
@@ -144,7 +160,7 @@ class NXtomoReader(Reader):
                 index = np.flatnonzero(keys == key)
                 if len(index) == 0:
                     return None, index
-                return data[index], index
+                return Frames(index, _frame_loader(data)), index
 
             proj, index = frames(PROJECTION)
             if proj is None:

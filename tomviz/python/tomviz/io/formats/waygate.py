@@ -29,7 +29,7 @@ import re
 
 import numpy as np
 
-from tomviz.io import FileType, Reader, image_from_frames
+from tomviz.io import FileType, Frames, Reader, image_from_frames
 
 
 def read_pca(path):
@@ -143,7 +143,8 @@ class WaygateReader(Reader):
         angles, metadata = scan_metadata(path, pca)
 
         import tifffile
-        frames = tifffile.imread(projection_files(path, len(angles)))
+        frames = Frames(projection_files(path, len(angles)),
+                        tifffile.imread)
         g = metadata['geometry']
         return image_from_frames(frames, (g['pixel_size_v'],
                                           g['pixel_size_u']),

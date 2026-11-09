@@ -27,7 +27,7 @@ import re
 
 import numpy as np
 
-from tomviz.io import FileType, Reader, image_from_frames
+from tomviz.io import FileType, Frames, Reader, image_from_frames
 
 
 def read_log(path):
@@ -138,9 +138,9 @@ class SkyScanReader(Reader):
         import tifffile
         if files[0].lower().endswith('.bmp'):
             from PIL import Image
-            frames = np.stack([np.asarray(Image.open(f)) for f in files])
+            frames = Frames(files, Image.open)
         else:
-            frames = tifffile.imread(files)
+            frames = Frames(files, tifffile.imread)
         g = metadata['geometry']
         return image_from_frames(frames, (g['pixel_size_v'],
                                           g['pixel_size_u']),

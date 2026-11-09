@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from tomviz import _boundary
-from tomviz.io import image_from_array, image_from_frames
+from tomviz.io import Frames, image_from_array, image_from_frames
 
 
 def test_frames_become_a_tilt_series():
@@ -84,3 +84,37 @@ def test_scalars_outlive_every_python_reference():
     scalars = numpy_support.vtk_to_numpy(image.GetPointData().GetScalars())
     np.testing.assert_array_equal(scalars, expected)
     del junk
+
+
+def test_frames_read_one_at_a_time():
+    # Readers that load frame by frame need memory for the data and one
+    # frame, not twice the data.
+    import tracemalloc
+    stack = np.arange(40 * 64 * 64, dtype=np.uint16).reshape(40, 64, 64)
+    loaded = []
+
+    def load(k):
+        loaded.append(k)
+        return stack[k].copy()
+
+    expected = image_from_frames(stack, (0.5, 0.25), angles=range(40))
+    tracemalloc.start()
+    image = image_from_frames(Frames(range(40), load), (0.5, 0.25),
+                              angles=range(40))
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert loaded == list(range(40))
+    assert peak < stack.nbytes / 10
+    a = _boundary.wrap_vtk_image(expected, legacy=True)
+    b = _boundary.wrap_vtk_image(image, legacy=True)
+    np.testing.assert_array_equal(b.active_scalars, a.active_scalars)
+    np.testing.assert_array_equal(b.tilt_angles, a.tilt_angles)
+    assert b.spacing == a.spacing
+
+
+@pytest.mark.parametrize('odd', [np.zeros((3, 5), np.uint16),
+                                 np.zeros((4, 5), np.float32)])
+def test_frames_must_match_the_first(odd):
+    frames = [np.zeros((4, 5), np.uint16), odd]
+    with pytest.raises(ValueError, match='Frame 1'):
+        image_from_frames(Frames(frames, lambda f: f))
