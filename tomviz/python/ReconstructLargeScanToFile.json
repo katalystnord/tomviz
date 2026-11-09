@@ -214,13 +214,13 @@
     },
     {
       "name": "arc",
-      "label": "Scan Arc (degrees)",
+      "label": "Scan Arc (degrees, 0 = from the beam)",
       "type": "double",
-      "default": 360.0,
-      "minimum": 1.0,
+      "default": 0.0,
+      "minimum": 0.0,
       "maximum": 3600.0,
       "precision": 2,
-      "description": "For files that store no projection angles: the projections are taken as evenly spaced over this arc, the last one a step short of it.",
+      "description": "For files that store no projection angles: the projections are taken as evenly spaced over this arc, the last one a step short of it. 0 takes 180 degrees for parallel beams and 360 for cone beams.",
       "visible_if": "beam == 'parallel' or geometry_source == 'circular' or geometry_source == 'auto'"
     },
     {

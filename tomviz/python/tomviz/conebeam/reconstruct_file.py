@@ -35,7 +35,7 @@ def reconstruct_to_file(path, output, beam='auto', method='fbp',
                         iterations=50, geometry_source='auto', sod=100.0,
                         sdd=200.0, pixel_size=0.0, offset_u=0.0,
                         offset_v=0.0, find_axis=False, clockwise=False,
-                        geometry_file=None, arc=360.0, intensity='auto',
+                        geometry_file=None, arc=0.0, intensity='auto',
                         i0=0.0,
                         dark_level=0.0, filter_name='ram-lak',
                         short_scan='auto', volume_size_xy=0,
@@ -59,7 +59,8 @@ def reconstruct_to_file(path, output, beam='auto', method='fbp',
     find_axis: for parallel beams, find offset_u from projections 180
     degrees apart; when that is not possible, the given offset_u is used.
     arc: degrees covered, when the file stores no angles (evenly spaced,
-    the last projection one step short of the arc).
+    the last projection one step short of the arc); 0 means 180 for
+    parallel beams and 360 for cone beams.
     intensity: 'auto', 'none', 'flat' or 'open-beam' (scan.line_integrals).
     memory_gb: working memory; 0 means half of what is available now.
 
@@ -70,12 +71,16 @@ def reconstruct_to_file(path, output, beam='auto', method='fbp',
     try:
         n, n_v, n_u = scan.shape
         log(f'{scan.kind}: {n} projections of {n_v} x {n_u}')
-        angles = scan.angles
-        if angles is None or len(angles) != n:
-            angles = np.arange(n) * (arc / n)
         if beam == 'auto':
             beam = 'parallel' if scan.kind in PARALLEL_KINDS else 'cone'
             log(f'{beam} beam')
+        angles = scan.angles
+        if angles is None or len(angles) != n:
+            if arc <= 0:
+                arc = 180.0 if beam == 'parallel' else 360.0
+            angles = np.arange(n) * (arc / n)
+            log(f'no angles in the file: {n} projections taken as evenly '
+                f'spaced over {arc:g} degrees')
         if pixel_size <= 0:
             pixel_size = float(scan.metadata.get('pixel_size_mm') or 0)
         source = line_integrals(scan, intensity, i0=i0,
@@ -204,8 +209,9 @@ def main(argv=None):
                    'projections 180 degrees apart')
     g.add_argument('--clockwise', action='store_true')
     g.add_argument('--vectors', help='ASTRA cone_vec file (12 per row)')
-    g.add_argument('--arc', type=float, default=360.0,
-                   help='degrees covered, when no angles are stored')
+    g.add_argument('--arc', type=float, default=0.0,
+                   help='degrees covered, when no angles are stored (0: '
+                   '180 for parallel beams, 360 for cone beams)')
     i = p.add_argument_group('intensities')
     i.add_argument('--intensity', default='auto',
                    choices=['auto', 'none', 'flat', 'open-beam'])

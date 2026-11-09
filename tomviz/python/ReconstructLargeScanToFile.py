@@ -15,7 +15,7 @@ class ReconstructLargeScanToFile(tomviz.nodes.SourceNode):
                 geometry_source='auto', sod=100.0, sdd=200.0,
                 pixel_size=0.0, offset_u=0.0, offset_v=0.0,
                 find_axis=True, clockwise=False,
-                geometry_file='', arc=360.0, filter_name='ram-lak',
+                geometry_file='', arc=0.0, filter_name='ram-lak',
                 short_scan='auto', volume_size_xy=0, volume_size_axial=0,
                 voxel_size=0.0, backend='auto', memory_gb=0.0,
                 preview_voxels=256):

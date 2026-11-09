@@ -268,6 +268,22 @@ def test_parallel_beam_data_exchange_with_the_axis_found(tmp_path, method):
     assert rel < 0.01, rel
 
 
+def test_parallel_beam_without_angles_covers_180_degrees(tmp_path):
+    # Parallel-beam scans normally cover 180 degrees; with no angles
+    # stored and no arc given, the default arc follows the beam.
+    from tomviz.projectors import ParallelGeometry, VolumeGeometry
+    phantom = EllipsoidPhantom.shepp_logan(radius=5.0)
+    g = ParallelGeometry.circular(np.arange(0, 180, 2.0), 0.25, 0.25, 48,
+                                  24)
+    proj = phantom.project(g).astype(np.float32)
+    np.save(tmp_path / 'proj.npy', proj)
+    out = tmp_path / 'vol.emd'
+    assert main([str(tmp_path / 'proj.npy'), str(out), '--beam',
+                 'parallel', '--intensity', 'none', '--pixel-size', '0.25',
+                 '--backend', 'cpu']) == 0
+    vol = emd_volume(out)
+    close(vol, fdk(proj, g, VolumeGeometry(vol.shape, 0.25), backend='cpu'))
+
 def test_integer_counts_in_npy_and_raw(scan, tmp_path):
     # RawStack returns the file's own dtype: uint16 counts must not be
     # corrected in place (that raised a casting error).
