@@ -245,14 +245,15 @@ class ConeGeometry(_FlatDetector):
                          self.central_axis())
 
     def angles(self):
-        """Source angle around z for every projection, unwrapped, in
-        radians, increasing in the direction of rotation."""
+        """Source angle around z for every projection, in radians,
+        counter-clockwise seen from +z, in the order of the projections
+        and unwrapped from one to the next. Code using it must not assume
+        the angles are sorted or cover less than one turn."""
         if self.nominal_angles is not None:
             beta = np.asarray(self.nominal_angles, dtype=np.float64)
         else:
-            beta = np.unwrap(np.arctan2(self.source[:, 1],
-                                        self.source[:, 0]))
-        return beta
+            beta = np.arctan2(self.source[:, 1], self.source[:, 0])
+        return np.unwrap(beta)
 
     def projection_matrices(self):
         """(n_angles, 3, 4) matrices P such that for a world point r,

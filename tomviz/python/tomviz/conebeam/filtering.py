@@ -81,28 +81,67 @@ def ramp_kernel(n_u, filter_name='ram-lak', cutoff=1.0):
     return H * w, n_fft
 
 
+def scan_arc(beta):
+    """Where a circular scan starts and how much of the circle it covers,
+    for projection angles (radians) in any order and wrapped or not.
+
+    The angles are taken as points on the circle. The scan is the arc
+    outside the largest gap between them, starting where that gap ends and
+    running counter-clockwise. Returns (start, coverage) in radians;
+    coverage counts one typical angular step beyond the last projection,
+    so a full circle in n equal steps covers exactly 2 pi.
+    """
+    t, order, gaps = _on_circle(beta)
+    n = len(t)
+    if n == 1:
+        return float(t[0]), 0.0
+    hole = int(np.argmax(gaps))
+    start = float(t[order[(hole + 1) % n]])
+    step = _typical_step(gaps)
+    coverage = min(2 * np.pi - gaps[hole] + step, 2 * np.pi)
+    return start, float(coverage)
+
+
+def _on_circle(beta):
+    """Angles modulo 2 pi, the order that sorts them, and the gap from
+    each sorted angle to the next one counter-clockwise."""
+    t = np.mod(np.asarray(beta, dtype=np.float64), 2 * np.pi)
+    order = np.argsort(t)
+    b = t[order]
+    gaps = np.diff(np.append(b, b[0] + 2 * np.pi))
+    return t, order, gaps
+
+
+def _typical_step(gaps):
+    """The usual angular step: the median gap, ignoring repeated angles
+    (a scan of more than one turn, or one that ends where it started)."""
+    nonzero = gaps[gaps > 1e-9]
+    return float(np.median(nonzero)) if nonzero.size else 0.0
+
+
+def _is_full(coverage):
+    return coverage >= 2 * np.pi - 1e-3
+
+
 def angular_steps(beta):
     """Integration weight (radians) for each projection angle: half the
-    distance to its neighbours. A full circle wraps around; a partial scan
-    gives the end projections half a step beyond the ends."""
+    distance to its neighbours on the circle, for angles in any order.
+    A full circle wraps around; a partial scan gives each end projection
+    the step to its one neighbour. Repeated angles share their step, so
+    over a full circle the weights always sum to 2 pi."""
     beta = np.asarray(beta, dtype=np.float64)
     n = len(beta)
     if n == 1:
         return np.array([np.pi])
-    order = np.argsort(beta)
-    b = beta[order]
-    gaps = np.diff(b)
-    mean_gap = (b[-1] - b[0]) / (n - 1)
-    span = b[-1] - b[0] + mean_gap
-    steps = np.empty(n)
-    steps[1:-1] = (gaps[:-1] + gaps[1:]) / 2
-    if span >= 2 * np.pi - 1e-6:
-        wrap = 2 * np.pi - (b[-1] - b[0])
-        steps[0] = (gaps[0] + wrap) / 2
-        steps[-1] = (gaps[-1] + wrap) / 2
-    else:
-        steps[0] = gaps[0]
-        steps[-1] = gaps[-1]
+    t, order, gaps = _on_circle(beta)
+    before = np.roll(gaps, 1)
+    steps = (before + gaps) / 2
+    _, coverage = scan_arc(beta)
+    if not _is_full(coverage):
+        hole = int(np.argmax(gaps))
+        first, last = (hole + 1) % n, hole
+        steps[first] = gaps[first]
+        steps[last] = before[last]
     out = np.empty(n)
     out[order] = steps
     return out
@@ -111,10 +150,7 @@ def angular_steps(beta):
 def scan_coverage(geom):
     """Angular coverage in radians, and the half fan angle of the
     detector, for deciding between full-scan and short-scan weights."""
-    beta = geom.angles()
-    n = len(beta)
-    span = abs(beta[-1] - beta[0])
-    coverage = span * n / (n - 1) if n > 1 else 0.0
+    _, coverage = scan_arc(geom.angles())
     pu, _ = geom.principal_point()
     pitch = np.linalg.norm(geom.det_u, axis=1)
     sdd = geom.sdd()
@@ -127,11 +163,15 @@ def parker_weights(geom):
     """Parker (1982) short-scan weights, shape (n_angles, n_u).
 
     They make every ray in a scan of pi + 2 * half_fan (or more) count
-    once in total. The scan direction comes from the order of the angles.
+    once in total. The projections may come in any order.
     """
-    beta = geom.angles()
-    direction = 1.0 if beta[-1] >= beta[0] else -1.0
-    b = (beta - beta[0]) * direction
+    # The angle from the start of the scan, counter-clockwise, whatever
+    # order the projections come in. Parker weights depend only on which
+    # rays were measured, so describing the arc from its counter-clockwise
+    # end gives the same weights as following the source.
+    start, _ = scan_arc(geom.angles())
+    b = np.mod(geom.angles() - start, 2 * np.pi)
+    direction = 1.0
     coverage, delta = scan_coverage(geom)
     # Stretch a scan longer than the minimum so the weights cover it.
     delta = max(delta, (coverage - np.pi) / 2)
@@ -166,7 +206,7 @@ def redundancy_weights(geom, short_scan='auto'):
     short_scan: 'auto', True or False.
     """
     coverage, half_fan = scan_coverage(geom)
-    full = coverage >= 2 * np.pi - 1e-3
+    full = _is_full(coverage)
     if short_scan == 'auto':
         use_parker = not full
     else:

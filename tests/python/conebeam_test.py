@@ -360,3 +360,24 @@ def test_volume_behind_the_source_is_rejected():
         return
     with pytest.raises(RuntimeError, match='behind the source'):
         be.backproject(filt, g, vg)
+
+
+
+_FULL = np.arange(0, 360, 1.5)
+_SHORT = np.arange(300, 496, 1.0)
+
+
+@pytest.mark.parametrize('angles,ordered', [
+    ((_FULL + 180) % 360, _FULL + 180),
+    (np.random.default_rng(1).permutation(_FULL), _FULL),
+    (_SHORT % 360, _SHORT),
+    (np.random.default_rng(2).permutation(_SHORT) % 360, _SHORT),
+], ids=['full-wrapped', 'full-shuffled', 'short-wrapped', 'short-shuffled'])
+def test_fdk_angles_in_any_order(phantom, vol_geom, angles, ordered):
+    # Angles that wrap past 360 degrees, or come in any order, describe
+    # the same scan as when ordered and unwrapped.
+    g = circular(angles)
+    rec = fdk(phantom.project(g), g, vol_geom, threads=THREADS)
+    go = circular(ordered)
+    ref = fdk(phantom.project(go), go, vol_geom, threads=THREADS)
+    assert np.abs(rec - ref).max() < 1e-4 * np.abs(ref).max()
