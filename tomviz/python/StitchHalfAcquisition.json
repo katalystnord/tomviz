@@ -7,7 +7,7 @@
     {
       "name": "axis_offset",
       "label": "Rotation Axis Offset (pixels, 0 = find it)",
-      "description": "Where the rotation axis projects, in pixels from the detector centre (positive towards higher y). 0 finds it by matching each projection with the mirrored one 180 degrees later over their overlap.",
+      "description": "Where the rotation axis projects, in pixels from the detector centre (positive towards higher y). 0 finds it by matching each projection with the mirrored one 180 degrees later over their overlap. Auto Tilt Axis Shift Align prints this value too; its shift has the opposite sign, since it moves the axis to the centre.",
       "type": "double",
       "default": 0.0,
       "minimum": -100000.0,

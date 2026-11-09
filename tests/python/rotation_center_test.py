@@ -82,6 +82,23 @@ def test_operator_centres_the_axis(module):
     assert after == pytest.approx(0.0, abs=0.1)
 
 
+def test_prints_the_axis_offset_stitching_takes(module, capsys):
+    # The operator prints the shift it applies, which is minus the axis
+    # offset; it also prints the offset in Stitch Half-Acquisition's
+    # convention, and that must be the value Stitch itself finds.
+    import re
+    stitch = load_operator_module('StitchHalfAcquisition')
+    angles = np.arange(0, 360, 1.5)
+    ts = tilt_series(angles, 12.4)
+    expected = stitch.find_axis(ts, stitch.opposite_pairs(angles))
+    ds = Dataset({'scalars': ts})
+    ds.spacing = [1.0, 1.0, 1.0]
+    ds.tilt_angles = angles
+    load_operator_class(module).transform(ds, method='opposite')
+    printed = re.search(r'axis was (\S+) pixels', capsys.readouterr().out)
+    assert float(printed.group(1)) == pytest.approx(expected, abs=0.01)
+
+
 @pytest.mark.parametrize('true_offset', [-9.0, 6.0])
 def test_trial_reconstructions_with_gradient_energy(module, true_offset):
     # The trial method with gradient energy lands on the nearest whole

@@ -51,6 +51,7 @@ class AutoTiltAxisShiftAlignmentOperator(tomviz.operators.CancelableOperator):
                                                 dataset.tilt_angles)
             print(f'shift: {shift:.3f} (from projections 180 degrees '
                   'apart)')
+            print_axis_offset(shift)
             return self.finish(dataset, shift, apply_to_all_arrays,
                                transforms_save_file)
 
@@ -110,6 +111,7 @@ class AutoTiltAxisShiftAlignmentOperator(tomviz.operators.CancelableOperator):
 
         shift = shifts[np.argmax(I)]
         print(f'shift: {shift}')
+        print_axis_offset(shift)
         return self.finish(dataset, shift, apply_to_all_arrays,
                            transforms_save_file)
 
@@ -154,6 +156,14 @@ class AutoTiltAxisShiftAlignmentOperator(tomviz.operators.CancelableOperator):
 
             # Set the result as the new scalars.
             dataset.set_scalars(name, result)
+
+
+def print_axis_offset(shift):
+    """The shift moves the axis to the detector centre, so the axis was
+    -shift pixels from it: the sign Stitch Half-Acquisition expects."""
+    print(f'The rotation axis was {-shift:.2f} pixels from the detector '
+          'centre (positive towards higher y), the axis offset that Stitch '
+          '360-Degree Half-Acquisition takes')
 
 
 def _edges_to_zero(rows, edge=4):
