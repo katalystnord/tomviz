@@ -64,6 +64,18 @@ def test_tiff_folder_with_an_open_beam_level(scan, tmp_path):
     close(emd_volume(out), reference(g, seen))
 
 
+def test_tiff_frames_of_another_dtype_are_refused(tmp_path):
+    # Frames are read at their offsets as the first frame's dtype: a
+    # float32 frame among uint16 ones would be read as garbage.
+    import tifffile
+    folder = tmp_path / 'proj'
+    folder.mkdir()
+    frame = np.arange(6 * 7, dtype=np.uint16).reshape(6, 7)
+    tifffile.imwrite(folder / 'p0.tif', frame)
+    tifffile.imwrite(folder / 'p1.tif', frame.astype(np.float32))
+    with pytest.raises(ValueError, match='float32'):
+        FrameFiles(sorted(folder.iterdir()))
+
 def test_compressed_multipage_tiff(scan, tmp_path):
     import tifffile
     g, counts, seen = scan

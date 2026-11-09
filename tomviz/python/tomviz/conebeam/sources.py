@@ -53,6 +53,12 @@ class FrameFiles:
                         raise ValueError(
                             f'{path} page {i}: {page_shape} pixels, the '
                             f'first frame has {shape}')
+                    elif page.dtype != dtype:
+                        # Read at its offset as the first frame's dtype,
+                        # it would be garbage.
+                        raise ValueError(
+                            f'{path} page {i}: {page.dtype} pixels, the '
+                            f'first frame has {np.dtype(dtype)}')
                     plain = page.is_memmappable and len(page_shape) == 2
                     self.frames.append(
                         (path, page.dataoffsets[0] if plain else None, i,
