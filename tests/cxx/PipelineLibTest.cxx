@@ -1854,6 +1854,7 @@ def write(name, nz):
         f.write(bytes(h) + np.ones((nz, 3, 4), '<f4').tobytes())
 write('tilts.st', 5)
 write('tilts.rec', 5)
+write('volume.mrc', 5)
 with open(os.path.join(folder, 'tilts.rawtlt'), 'w') as f:
     f.write('-60\n-30\n0\n30\n60\n')
 )",
@@ -1869,6 +1870,11 @@ with open(os.path.join(folder, 'tilts.rawtlt'), 'w') as f:
   ASSERT_TRUE(rec.imageData);
   EXPECT_TRUE(rec.tiltAngles.isEmpty());
   EXPECT_DOUBLE_EQ(rec.imageData->GetSpacing()[0], 1.0);
+
+  // A .mrc keeps the spacing in the file, as Tomviz writes it
+  auto mrc = tomviz::readImageData({ dir.filePath("volume.mrc") });
+  ASSERT_TRUE(mrc.imageData);
+  EXPECT_DOUBLE_EQ(mrc.imageData->GetSpacing()[0], 10.0);
 }
 
 TEST_F(PipelinePythonTest, NxtomoFileSplitsProjectionsFlatsAndDarks)

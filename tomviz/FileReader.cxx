@@ -187,15 +187,21 @@ ReadResult readMrc(const QString& fileName)
   if (!image || image->GetNumberOfPoints() == 0) {
     return result;
   }
-  double spacing[3];
-  image->GetSpacing(spacing);
-  image->SetSpacing(spacing[0] * 0.1, spacing[1] * 0.1, spacing[2] * 0.1);
+  // As before: IMOD's stacks and volumes get their Angstrom spacing in nm,
+  // while .mrc keeps the numbers in the file, as Tomviz's MRC writer
+  // stores them, so a saved .mrc reopens unchanged
+  const QString suffix = QFileInfo(fileName).suffix().toLower();
+  if (suffix != "mrc" && suffix != "mrcs") {
+    double spacing[3];
+    image->GetSpacing(spacing);
+    image->SetSpacing(spacing[0] * 0.1, spacing[1] * 0.1, spacing[2] * 0.1);
+  }
   result.imageData = image;
   int dims[3];
   image->GetDimensions(dims);
   // IMOD's .rec is a reconstructed volume; it often sits next to the
   // .rawtlt of its tilt series, so do not look for angles for it.
-  const bool volume = QFileInfo(fileName).suffix().toLower() == "rec";
+  const bool volume = suffix == "rec";
   if (dims[2] > 1 && !volume) {
     result.tiltAngles = mrcTiltAngles(fileName, dims[2]);
   }
