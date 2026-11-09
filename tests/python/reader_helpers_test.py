@@ -43,3 +43,44 @@ def test_unreadable_metadata_is_ignored():
     image.GetFieldData().GetAbstractArray('tomviz_metadata').SetValue(
         0, 'not json')
     assert _boundary.get_metadata(image) == {}
+
+
+def test_frames_are_copied_once_straight_into_vtk():
+    # Readers peaked at 3x the data: the frames, a Fortran-order numpy
+    # copy and a deep copy of that into VTK. Now the one copy goes into
+    # the VTK array (not seen by tracemalloc), with no numpy temporary.
+    import tracemalloc
+    frames = np.ones((40, 64, 64), np.uint16)
+    tracemalloc.start()
+    image = image_from_frames(frames)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert peak < frames.nbytes / 10
+    assert image.GetPointData().GetScalars().GetRange() == (1.0, 1.0)
+
+
+def test_big_endian_frames_are_read_as_numbers():
+    # h5py returns big-endian datasets as big-endian arrays; VTK only
+    # knows native byte order.
+    frames = np.arange(8, dtype='>u2').reshape(2, 2, 2)
+    image = image_from_frames(frames)
+    assert image.GetPointData().GetScalars().GetRange() == (0.0, 7.0)
+
+
+def test_scalars_outlive_every_python_reference():
+    # Tomviz keeps the image in C++ only; the array VTK points into must
+    # live as long as the VTK array does.
+    import gc
+    from vtkmodules.util import numpy_support
+    from vtkmodules.vtkCommonCore import vtkCollection
+    holder = vtkCollection()
+    frames = np.arange(4 * 50 * 60, dtype=np.float32).reshape(4, 50, 60)
+    expected = np.ravel(np.moveaxis(frames, 0, 2), order='F').copy()
+    holder.AddItem(image_from_frames(frames))
+    del frames
+    gc.collect()
+    junk = [np.full(4 * 50 * 60, -1, np.float32) for _ in range(50)]
+    image = holder.GetItemAsObject(0)
+    scalars = numpy_support.vtk_to_numpy(image.GetPointData().GetScalars())
+    np.testing.assert_array_equal(scalars, expected)
+    del junk

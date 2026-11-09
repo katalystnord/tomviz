@@ -102,11 +102,18 @@ def image_from_array(array, spacing=(1.0, 1.0, 1.0), tilt_angles=None,
     image.SetOrigin(0, 0, 0)
     image.SetSpacing(*[float(v) for v in spacing])
     image.SetExtent(0, a.shape[0] - 1, 0, a.shape[1] - 1, 0, a.shape[2] - 1)
-    # VTK runs x fastest, which is Fortran order for (x, y, z).
-    flat = np.ravel(a, order='F')
-    if flat.dtype.kind not in 'iuf' or flat.dtype.itemsize > 8:
-        flat = flat.astype(np.float32)
-    scalars = numpy_support.numpy_to_vtk(flat, deep=1)
+    # VTK runs x fastest, which is Fortran order for (x, y, z). Copy the
+    # data once, straight into a VTK-owned array: a Fortran-order copy
+    # deep-copied into VTK made readers peak at 3x the data, and VTK
+    # keeping a numpy buffer alive (deep=0) does not free it when the
+    # VTK array goes.
+    dtype = a.dtype
+    if dtype.kind not in 'iuf' or dtype.itemsize > 8:
+        dtype = np.dtype(np.float32)
+    scalars = numpy_support.create_vtk_array(
+        numpy_support.get_vtk_array_type(dtype))
+    scalars.SetNumberOfTuples(a.size)
+    numpy_support.vtk_to_numpy(scalars).reshape(a.shape, order='F')[...] = a
     scalars.SetName('scalars')
     image.GetPointData().SetScalars(scalars)
     if tilt_angles is not None:
