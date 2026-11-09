@@ -246,8 +246,13 @@ def test_geometry_from_the_data_follows_binning():
 
 def test_geometry_from_the_data_refuses_missing_or_cropped(line_integrals):
     ds = make_dataset(to_tomviz(line_integrals), ANGLES)
-    with pytest.raises(RuntimeError, match='carries no scanner geometry'):
+    with pytest.raises(RuntimeError, match='carries no scanner geometry') \
+            as err:
         run_fdk(ds, geometry_source='metadata')
+    # Say what to do instead, and do not blame the file format: the
+    # format may well store a geometry that no reader here extracts.
+    assert 'Circular Orbit' in str(err.value)
+    assert 'format does not store' not in str(err.value)
     ds.metadata = {'geometry': dict(GEOMETRY, detector_shape=[N_V, N_U + 3])}
     with pytest.raises(RuntimeError, match='were cropped'):
         run_fdk(ds, geometry_source='metadata')
@@ -325,3 +330,19 @@ def test_flat_dark_interpolation_needs_positions(line_integrals):
     raw, flats, _ = drifting_scan(line_integrals)
     with pytest.raises(RuntimeError, match='were taken before it'):
         run_flat_dark(raw, flats, flat_mode='interpolate')
+
+
+@pytest.mark.parametrize('name', ['Recon_ConeBeam_FDK',
+                                  'Recon_ConeBeam_SIRT'])
+def test_gui_default_geometry_is_a_circular_orbit(name):
+    # Nothing in this code fills dataset.metadata with a scanner geometry
+    # unless a scanner file reader does, so 'From the Data' as the GUI
+    # default failed on every other input. It stays available.
+    import json
+    from utils import OPERATOR_PATH
+    spec = json.loads((OPERATOR_PATH / f'{name}.json').read_text())
+    param = next(p for p in spec['parameters']
+                 if p['name'] == 'geometry_source')
+    options = [v for o in param['options'] for v in o.values()]
+    assert options[param['default']] == 'circular'
+    assert 'metadata' in options

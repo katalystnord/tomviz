@@ -45,9 +45,9 @@ def geometry_from_metadata(metadata, n_angles, n_u, n_v, angles_deg):
     g = (metadata or {}).get('geometry')
     if not g:
         raise RuntimeError(
-            "This dataset carries no scanner geometry: its file format "
-            "does not store one. Choose 'Circular Orbit' and enter the "
-            "distances, or 'Vectors From File'.")
+            "This dataset carries no scanner geometry: the file reader "
+            "that opened it did not store one. Choose 'Circular Orbit' "
+            "and enter the distances, or 'Vectors From File'.")
     shape = g.get('detector_shape') or [n_v, n_u]
     bin_v, bin_u = shape[0] / n_v, shape[1] / n_u
     for b, axis in ((bin_v, 'rows'), (bin_u, 'columns')):

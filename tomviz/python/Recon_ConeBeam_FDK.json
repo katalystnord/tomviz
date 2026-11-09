@@ -14,7 +14,7 @@
       "name": "geometry_source",
       "label": "Geometry",
       "type": "enumeration",
-      "default": 0,
+      "default": 1,
       "description": "From the Data uses the scanner geometry stored with the projections by their file reader (Nikon, ZEISS, Waygate, Bruker and similar). Otherwise enter a circular orbit, or load per-projection vectors.",
       "options": [
         {"From the Data": "metadata"},
