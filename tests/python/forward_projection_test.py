@@ -186,6 +186,19 @@ def test_each_gpu_kernel_matches_cpu(smooth, kernel, name):
         np.testing.assert_allclose(got, ref, atol=2e-5 * abs(ref).max())
 
 
+@pytest.mark.parametrize('sod', [5e3, 5e4])
+def test_gpu_far_source(smooth, kernel, sod):
+    # Lab micro-CT puts the source 1e4 to 1e5 voxels from the volume.
+    # Rays starting at the source lost float32 precision on the GPU:
+    # 1.6e-4 (1e4 voxels) and 1.9e-3 (1e5 voxels) relative error.
+    _, vg, vol = smooth
+    g = ConeGeometry.circular(np.arange(0, 360, 30), sod, 2 * sod, 1.0,
+                              1.0, 64, 64, offset_u=1.3)
+    ref = forward_project(vol, g, vg, threads=2)
+    got = kernel.forward_project(vol, g, vg)
+    np.testing.assert_allclose(got, ref, atol=2e-5 * abs(ref).max())
+
+
 def test_rays_at_45_degrees_and_off_the_volume(kernel):
     # Rays at exactly 45 degrees (a tie between the dominant axes) and
     # rays passing beside the volume, where the texture kernel's clipping

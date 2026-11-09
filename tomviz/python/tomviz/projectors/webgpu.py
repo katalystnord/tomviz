@@ -390,6 +390,30 @@ def _choose_adapter(wgpu):
     return min(adapters, key=lambda a: rank.get(a.info['adapter_type'], 2))
 
 
+def _gpu_rays(geom, vol_geom):
+    """forward_cpu.index_space_rays as float32 (n_angles, 6, 4) for the
+    forward kernels, with every ray's origin moved along the ray to the
+    plane through the volume centre that is perpendicular to the central
+    ray. A cone beam's rays start at the source, which in lab micro-CT is
+    1e4 to 1e5 voxels away; in float32 that cost 1e-4 to 1e-3 of the
+    result. The kernels sample the whole line, so moving the origin
+    along it changes nothing else. The shift is the same for every pixel
+    of a projection, so origins stay linear in the pixel indices."""
+    from .forward_cpu import index_space_rays
+    (o0, o_u, o_v, d0, d_u, d_v), scale = index_space_rays(geom, vol_geom)
+    centre = (np.array(vol_geom.shape[::-1], dtype=np.float64) - 1) / 2
+    cu = (geom.n_u - 1) / 2
+    cv = (geom.n_v - 1) / 2
+    o_c = o0 + cu * o_u + cv * o_v
+    d_c = d0 + cu * d_u + cv * d_v
+    t0 = (np.einsum('ij,ij->i', centre - o_c, d_c) /
+          np.einsum('ij,ij->i', d_c, d_c))[:, None]
+    rays = np.stack([o0 + t0 * d0, o_u + t0 * d_u, o_v + t0 * d_v,
+                     d0, d_u, d_v], axis=1)  # (n, 6, 3)
+    rays = np.concatenate([rays, np.zeros((len(rays), 6, 1))], axis=2)
+    return rays.astype(np.float32), scale
+
+
 class WgpuBackprojector:
     def __init__(self, adapter):
         import wgpu
@@ -633,7 +657,6 @@ class WgpuBackprojector:
 
     def _forward_texture(self, volume, geom, vol_geom, progress=None,
                          should_stop=None, slab=None):
-        from .forward_cpu import index_space_rays
         wgpu = self.wgpu
         should_stop = should_stop or (lambda: False)
         vol = np.ascontiguousarray(volume, dtype=np.float32)
@@ -642,10 +665,7 @@ class WgpuBackprojector:
                              f'{vol_geom.shape}')
         nz, ny, nx = vol.shape
         n, n_v, n_u = geom.n_angles, geom.n_v, geom.n_u
-        rays, scale = index_space_rays(geom, vol_geom)
-        rays = np.stack(rays, axis=1)  # (n, 6, 3)
-        rays = np.concatenate([rays, np.zeros((n, 6, 1))], axis=2)
-        rays = rays.astype(np.float32)
+        rays, scale = _gpu_rays(geom, vol_geom)
         plane = (ny + 2) * (nx + 2)
         if slab is None:
             # Textures are not bound by the storage binding limit; four
@@ -729,7 +749,6 @@ class WgpuBackprojector:
         """The storage-buffer kernel, for devices whose 3D textures are
         too small for a slice. The volume streams through in slabs of z
         slices (plus one slice of overlap for interpolation)."""
-        from .forward_cpu import index_space_rays
         wgpu = self.wgpu
         should_stop = should_stop or (lambda: False)
         vol = np.ascontiguousarray(volume, dtype=np.float32)
@@ -738,10 +757,7 @@ class WgpuBackprojector:
                              f'{vol_geom.shape}')
         nz, ny, nx = vol.shape
         n, n_v, n_u = geom.n_angles, geom.n_v, geom.n_u
-        rays, scale = index_space_rays(geom, vol_geom)
-        rays = np.stack(rays, axis=1)  # (n, 6, 3)
-        rays = np.concatenate([rays, np.zeros((n, 6, 1))], axis=2)
-        rays = rays.astype(np.float32)
+        rays, scale = _gpu_rays(geom, vol_geom)
 
         plane = ny * nx
         if slab is None:
@@ -879,7 +895,6 @@ class WgpuBackprojector:
         per projection batch, a forward projection, the residual and a
         backprojection, as bind groups to reuse every iteration."""
         from . import backproject_cpu
-        from .forward_cpu import index_space_rays
         wgpu = self.wgpu
         nz, ny, nx = vol_geom.shape
         n, n_v, n_u = geom.n_angles, geom.n_v, geom.n_u
@@ -920,9 +935,7 @@ class WgpuBackprojector:
                           [0, 0, dz, vol_geom.z_coords()[0]],
                           [0, 0, 0, 1.0]])
             mats = (P @ G).astype(np.float32)
-            rays, scale = index_space_rays(geom, vol_geom)
-            rays = np.stack(rays, axis=1)
-            rays = np.concatenate([rays, np.zeros((n, 6, 1))], axis=2)
+            rays, scale = _gpu_rays(geom, vol_geom)
 
             # The forward projection reads the volume from a texture when
             # it fits, refreshed from x at the start of every iteration.
