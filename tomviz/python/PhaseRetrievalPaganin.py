@@ -7,8 +7,13 @@ the projected attenuation is
     mu t = -ln( F^-1[ F[I / I0] / (1 + z (delta / mu) |k|^2) ] )
 
 with mu = 4 pi beta / lambda, so z delta / mu = z (delta / beta) lambda /
-(4 pi), and k the angular spatial frequency. This is the low-pass filter
-TomoPy's retrieve_phase applies as well.
+(4 pi), and k the angular spatial frequency. TomoPy's retrieve_phase
+applies a filter of the same form, but over the ordinary frequency
+f = k / (2 pi) and with z lambda / (4 pi alpha) in place of z delta / mu:
+with its alpha = beta / delta, the coefficient of f^2 is (2 pi)^2 times
+smaller than here (much less smoothing). Its alpha = (beta / delta) /
+(2 pi)^2 gives this filter (checked against TomoPy 1.15.3: within 2 %,
+the rest from its different padding).
 """
 
 import numpy as np
