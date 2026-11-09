@@ -4231,21 +4231,25 @@ TEST_F(PipelineLibTest, WiringAReferenceImageHidesItsDisplays)
   // The main input: nothing is hidden.
   auto* main = pipeline->createLink(projections->outputPort("out"),
                                     op->inputPort("a"));
-  EXPECT_EQ(hideDisplaysOfReferenceInput(main), 0);
+  EXPECT_TRUE(hideDisplaysOfReferenceInput(main).isEmpty());
   EXPECT_TRUE(dataOutline->visibility());
 
   // A second input that is not marked as a reference (the second
   // dataset of Combine Datasets or Image Math, say) is data too.
   auto* extra =
     pipeline->createLink(flat->outputPort("out"), op->inputPort("b"));
-  EXPECT_EQ(hideDisplaysOfReferenceInput(extra), 0);
+  EXPECT_TRUE(hideDisplaysOfReferenceInput(extra).isEmpty());
   EXPECT_TRUE(flatOutline->visibility());
   EXPECT_TRUE(flatDirect->visibility());
 
   // A reference input: the flat's displays go, in the group and
   // outside it.
   op->inputPort("b")->setReference(true);
-  EXPECT_EQ(hideDisplaysOfReferenceInput(extra), 2);
+  // The ones hidden are returned, for a cancel to show them again.
+  auto hidden = hideDisplaysOfReferenceInput(extra);
+  EXPECT_EQ(hidden.size(), 2);
+  EXPECT_TRUE(hidden.contains(flatOutline));
+  EXPECT_TRUE(hidden.contains(flatDirect));
   EXPECT_FALSE(flatOutline->visibility());
   EXPECT_FALSE(flatDirect->visibility());
   EXPECT_TRUE(dataOutline->visibility());
@@ -4256,7 +4260,7 @@ TEST_F(PipelineLibTest, WiringAReferenceImageHidesItsDisplays)
   auto* other = new AddTransform();
   pipeline->addNode(other);
   pipeline->createLink(flat->outputPort("out"), other->inputPort("b"));
-  EXPECT_EQ(hideDisplaysOfReferenceInput(extra), 0);
+  EXPECT_TRUE(hideDisplaysOfReferenceInput(extra).isEmpty());
   EXPECT_TRUE(flatOutline->visibility());
 }
 

@@ -396,7 +396,11 @@ MainWindow::MainWindow(QWidget* parent, Qt::WindowFlags flags)
 
             // A dataset wired only into an operator's reference input (a
             // flat field, say) is not being looked at: hide its displays.
-            pipeline::hideDisplaysOfReferenceInput(link);
+            // Kept so that cancelling the dialog below shows them again.
+            QList<QPointer<pipeline::LegacyModuleSink>> hidden;
+            for (auto* sink : pipeline::hideDisplaysOfReferenceInput(link)) {
+              hidden.append(sink);
+            }
 
             // Check if all required inputs on the destination node are
             // connected. Don't execute until they are.
@@ -422,8 +426,14 @@ MainWindow::MainWindow(QWidget* parent, Qt::WindowFlags flags)
                 destNode->state() == pipeline::NodeState::New) {
               auto* dialog = new pipeline::NodeEditDialog(
                 destNode, p, this);
-              connect(dialog, &QDialog::rejected, this,
-                      [p, link]() { p->removeLink(link); });
+              connect(dialog, &QDialog::rejected, this, [p, link, hidden]() {
+                p->removeLink(link);
+                for (const auto& sink : hidden) {
+                  if (sink) {
+                    sink->setVisibility(true);
+                  }
+                }
+              });
               dialog->setAttribute(Qt::WA_DeleteOnClose);
               dialog->show();
               return;

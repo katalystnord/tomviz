@@ -4,6 +4,7 @@
 #ifndef tomvizPipelinePipelineUtils_h
 #define tomvizPipelinePipelineUtils_h
 
+#include <QList>
 #include <QSet>
 
 namespace tomviz {
@@ -59,9 +60,10 @@ QSet<LegacyModuleSink*> displaysOf(OutputPort* port,
 /// (InputPort::isReference, "reference": true on a dataset parameter,
 /// such as a flat field): if the dataset feeds nothing but such inputs,
 /// its own displays are hidden, since they are not what the user is
-/// looking at and are usually drawn at a different scale. Returns how
-/// many displays were hidden.
-int hideDisplaysOfReferenceInput(Link* link);
+/// looking at and are usually drawn at a different scale. Returns the
+/// displays it hid, so a caller that takes the link back can show them
+/// again.
+QList<LegacyModuleSink*> hideDisplaysOfReferenceInput(Link* link);
 
 } // namespace pipeline
 } // namespace tomviz

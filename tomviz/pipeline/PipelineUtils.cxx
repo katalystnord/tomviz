@@ -214,28 +214,28 @@ QSet<LegacyModuleSink*> displaysOf(OutputPort* port, const Link* skip)
   return result;
 }
 
-int hideDisplaysOfReferenceInput(Link* link)
+QList<LegacyModuleSink*> hideDisplaysOfReferenceInput(Link* link)
 {
+  QList<LegacyModuleSink*> hidden;
   if (!link || !isReferenceInput(link->to())) {
-    return 0;
+    return hidden;
   }
   auto* port = dataPort(link->from());
   if (!port) {
-    return 0;
+    return hidden;
   }
   // Leave it alone if it also feeds a transform's other inputs: then it
   // is data being worked on, not only a reference image.
   for (auto* other : port->links()) {
     auto* node = other->to() ? other->to()->node() : nullptr;
     if (qobject_cast<TransformNode*>(node) && !isReferenceInput(other->to())) {
-      return 0;
+      return hidden;
     }
   }
-  int hidden = 0;
   for (auto* sink : displaysOf(port)) {
     if (sink->visibility()) {
       sink->setVisibility(false);
-      ++hidden;
+      hidden.append(sink);
     }
   }
   return hidden;
