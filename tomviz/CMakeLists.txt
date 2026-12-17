@@ -555,6 +555,7 @@ set(python_files
   SimilarityMetrics.py
   ElastixRegistration.py
   LabelObjectAttributes.py
+  LabelObjectShape.py
   LabelObjectPrincipalAxes.py
   LabelObjectDistanceFromPrincipalAxis.py
   AutoTiltAxisRotationAlignment.py
@@ -663,6 +664,7 @@ set(json_files
   SimilarityMetrics.json
   ElastixRegistration.json
   LabelObjectAttributes.json
+  LabelObjectShape.json
   LabelObjectPrincipalAxes.json
   LabelObjectDistanceFromPrincipalAxis.json
   ManualManipulation.json
