@@ -31,6 +31,24 @@
           "Below the threshold (pores)": "below"
         }
       ]
+    },
+    {
+      "name": "backend",
+      "label": "Compute On",
+      "description": "Automatic paints the balls on a GPU when one works (any vendor, through WebGPU; needs the optional wgpu package), else on the CPU.",
+      "type": "enumeration",
+      "default": 0,
+      "options": [
+        {
+          "Automatic": "auto"
+        },
+        {
+          "CPU": "cpu"
+        },
+        {
+          "GPU": "gpu"
+        }
+      ]
     }
   ],
   "results": [
