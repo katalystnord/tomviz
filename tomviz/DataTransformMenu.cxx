@@ -274,6 +274,8 @@ void DataTransformMenu::buildSegmentation()
   auto binaryThresholdAction = thresholding->addAction("Binary Threshold");
   auto otsuMultipleThresholdAction =
     thresholding->addAction("Otsu Multiple Threshold");
+  auto adaptiveThresholdAction =
+    thresholding->addAction("Adaptive Threshold");
   auto connectedComponentsAction =
     thresholding->addAction("Connected Components");
   auto removeLabelsAction = thresholding->addAction("Remove Labels");
@@ -318,6 +320,10 @@ void DataTransformMenu::buildSegmentation()
     otsuMultipleThresholdAction, "Otsu Multiple Threshold",
     readInPythonScript("OtsuMultipleThreshold"),
     readInJSONDescription("OtsuMultipleThreshold"));
+  new AddPythonTransformReaction(
+    adaptiveThresholdAction, "Adaptive Threshold",
+    readInPythonScript("AdaptiveThreshold"),
+    readInJSONDescription("AdaptiveThreshold"));
   new AddPythonTransformReaction(
     connectedComponentsAction, "Connected Components",
     readInPythonScript("ConnectedComponents"),
