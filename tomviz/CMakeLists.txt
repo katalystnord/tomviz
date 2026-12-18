@@ -643,6 +643,7 @@ set(python_files
   DegreeOfAnisotropy.py
   Tortuosity.py
   FiberOrientation.py
+  TortuosityFactor.py
   PowerSpectrumDensity.py
   FourierShellCorrelation.py
   RemoveArrays.py
@@ -739,6 +740,7 @@ set(json_files
   DegreeOfAnisotropy.json
   Tortuosity.json
   FiberOrientation.json
+  TortuosityFactor.json
   PowerSpectrumDensity.json
   FourierShellCorrelation.json
   RemoveArrays.json

@@ -1,0 +1,90 @@
+{
+  "name": "TortuosityFactor",
+  "label": "Tortuosity Factor (Diffusion)",
+  "description": "Simulate steady-state diffusion through one phase, from one face of the volume to the opposite one, and give the phase's tortuosity factor and relative effective diffusivity: tau = epsilon D / D_eff, with epsilon the phase's volume fraction (Cooper et al., SoftwareX 5:203, 2016, the scheme of TauFactor). Unlike the geometric Tortuosity, this is the tortuosity factor that battery, fuel cell and membrane models take.\n\nThe concentration is held at 1 and 0 half a voxel outside the two faces, and no flux passes the other faces. Only the part of the phase that connects the two faces carries flux. The result is the concentration field and a table. The voxels must be cubic.\n\nThe time grows quickly with the size of the volume. On 8 CPU threads a 256^3 volume takes about 2 minutes, and 512^3 nearly an hour, with about 50 bytes of memory per voxel. On a GPU the solve is about 100 times faster (512^3 in 30 s on an RX 9070); the GPU needs 20 bytes per voxel and the computer about 40. In Automatic, volumes larger than the GPU can hold in one buffer (about 800^3 for a GPU with 2 GB buffers, 320^3 on the software Vulkan driver) are solved on the CPU.",
+  "externalCompatible": false,
+  "children": [
+    {
+      "name": "concentration",
+      "label": "Concentration",
+      "type": "reconstruction"
+    }
+  ],
+  "results": [
+    {
+      "name": "tortuosity_factor",
+      "label": "Tortuosity Factor",
+      "type": "table"
+    }
+  ],
+  "inputType": "ImageData",
+  "outputType": "Volume",
+  "parameters": [
+    {
+      "name": "threshold",
+      "label": "Threshold",
+      "type": "double",
+      "default": 0.5,
+      "precision": 4
+    },
+    {
+      "name": "phase",
+      "label": "Phase",
+      "description": "The phase the diffusion goes through, for example the pores.",
+      "type": "enumeration",
+      "default": 0,
+      "options": [
+        {
+          "Below the threshold": "below"
+        },
+        {
+          "At or above the threshold": "above"
+        }
+      ]
+    },
+    {
+      "name": "axis",
+      "label": "Direction",
+      "type": "enumeration",
+      "default": 0,
+      "options": [
+        {
+          "X": "x"
+        },
+        {
+          "Y": "y"
+        },
+        {
+          "Z": "z"
+        }
+      ]
+    },
+    {
+      "name": "max_threads",
+      "label": "Maximum Threads",
+      "description": "CPU threads to use at most.",
+      "type": "int",
+      "default": 8,
+      "minimum": 1,
+      "maximum": 1024
+    },
+    {
+      "name": "backend",
+      "label": "Compute On",
+      "description": "Automatic solves on a GPU when one works (any vendor, through WebGPU; needs the optional wgpu package), else on the CPU. The GPU gives the same accuracy.",
+      "type": "enumeration",
+      "default": 0,
+      "options": [
+        {
+          "Automatic": "auto"
+        },
+        {
+          "CPU": "cpu"
+        },
+        {
+          "GPU": "gpu"
+        }
+      ]
+    }
+  ]
+}

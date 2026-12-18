@@ -107,6 +107,8 @@ void DataTransformMenu::buildTransforms()
     materialAnalysis->addAction("Open and Closed Porosity");
   auto tortuosityAction = materialAnalysis->addAction("Tortuosity");
   auto fiberAction = materialAnalysis->addAction("Fiber Orientation");
+  auto tortuosityFactorAction =
+    materialAnalysis->addAction("Tortuosity Factor (Diffusion)");
   auto poreSizeAction =
     materialAnalysis->addAction("Pore Size Distribution");
   auto localThicknessAction = materialAnalysis->addAction("Local Thickness");
@@ -257,6 +259,9 @@ void DataTransformMenu::buildTransforms()
   new AddPythonTransformReaction(
     fiberAction, "Fiber Orientation", readInPythonScript("FiberOrientation"),
     readInJSONDescription("FiberOrientation"));
+    tortuosityFactorAction, "Tortuosity Factor (Diffusion)",
+    readInPythonScript("TortuosityFactor"),
+    readInJSONDescription("TortuosityFactor"));
   new AddPythonTransformReaction(
     poreSizeAction, "Pore Size Distribution",
     readInPythonScript("PoreSizeDistribution"),
