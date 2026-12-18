@@ -1,0 +1,107 @@
+{
+  "name": "FiberOrientation",
+  "label": "Fiber Orientation",
+  "description": "Measure the local direction of fibers (or of any elongated structure) with the structure tensor, as in Jeppesen et al., Composites Part A 149:106541 (2021).\n\nThe result has, per voxel, the angle to a chosen axis, the direction as three components, and the anisotropy (l2 - l1) / l3 of the tensor's eigenvalues: near 1 where there is one clear direction, near 0 where there is none, as in uniform regions, isotropic texture or flat layers. Voxels with no direction at all have no angle. A table gives the orientation tensor of the measured voxels, its main direction, and the mean angle to the axis.\n\nThe voxels must be cubic. The noise scale is a little below the fiber radius; the integration scale is about the fiber diameter or more. Memory and time grow with the integration scale.",
+  "externalCompatible": false,
+  "children": [
+    {
+      "name": "orientation",
+      "label": "Orientation",
+      "type": "reconstruction"
+    }
+  ],
+  "results": [
+    {
+      "name": "orientation_tensor",
+      "label": "Orientation Tensor",
+      "type": "table"
+    }
+  ],
+  "inputType": "ImageData",
+  "outputType": "Volume",
+  "parameters": [
+    {
+      "name": "noise_scale",
+      "label": "Noise Scale (voxels)",
+      "description": "Standard deviation of the Gaussian derivatives. Larger values suppress more noise but blur thin fibers.",
+      "type": "double",
+      "default": 1.0,
+      "minimum": 0.3,
+      "maximum": 100.0,
+      "precision": 2
+    },
+    {
+      "name": "integration_scale",
+      "label": "Integration Scale (voxels)",
+      "description": "Standard deviation of the neighbourhood the directions are averaged over.",
+      "type": "double",
+      "default": 4.0,
+      "minimum": 0.1,
+      "maximum": 100.0,
+      "precision": 2
+    },
+    {
+      "name": "axis",
+      "label": "Reference Axis",
+      "description": "The angle is measured to this axis, for example the main fiber direction or the loading direction.",
+      "type": "enumeration",
+      "default": 2,
+      "options": [
+        {
+          "X": "x"
+        },
+        {
+          "Y": "y"
+        },
+        {
+          "Z": "z"
+        }
+      ]
+    },
+    {
+      "name": "phase",
+      "label": "Voxels in the Table",
+      "description": "Which voxels the table summarises: all, or those above or below a threshold, such as the fibers alone.",
+      "type": "enumeration",
+      "default": 0,
+      "options": [
+        {
+          "All": "all"
+        },
+        {
+          "Above Threshold": "above"
+        },
+        {
+          "Below Threshold": "below"
+        }
+      ]
+    },
+    {
+      "name": "threshold",
+      "label": "Threshold",
+      "type": "double",
+      "default": 0.5,
+      "precision": 4,
+      "visible_if": "phase != 'all'"
+    },
+    {
+      "name": "min_anisotropy",
+      "label": "Minimum Anisotropy",
+      "description": "Leave voxels with no clear direction out of the table.",
+      "type": "double",
+      "default": 0.0,
+      "minimum": 0.0,
+      "maximum": 1.0,
+      "precision": 2
+    },
+    {
+      "name": "max_threads",
+      "label": "Maximum Threads",
+      "description": "CPU threads to use at most.",
+      "type": "int",
+      "default": 8,
+      "minimum": 1,
+      "maximum": 1024
+    }
+  ]
+}
