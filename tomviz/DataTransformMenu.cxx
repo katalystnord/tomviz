@@ -259,6 +259,7 @@ void DataTransformMenu::buildTransforms()
   new AddPythonTransformReaction(
     fiberAction, "Fiber Orientation", readInPythonScript("FiberOrientation"),
     readInJSONDescription("FiberOrientation"));
+  new AddPythonTransformReaction(
     tortuosityFactorAction, "Tortuosity Factor (Diffusion)",
     readInPythonScript("TortuosityFactor"),
     readInJSONDescription("TortuosityFactor"));
@@ -270,9 +271,11 @@ void DataTransformMenu::buildTransforms()
     localThicknessAction, "Local Thickness",
     readInPythonScript("LocalThickness"),
     readInJSONDescription("LocalThickness"));
+  new AddPythonTransformReaction(
     morphometryAction, "Structure Morphometry",
     readInPythonScript("StructureMorphometry"),
     readInJSONDescription("StructureMorphometry"));
+  new AddPythonTransformReaction(
     anisotropyAction, "Degree of Anisotropy",
     readInPythonScript("DegreeOfAnisotropy"),
     readInJSONDescription("DegreeOfAnisotropy"));
