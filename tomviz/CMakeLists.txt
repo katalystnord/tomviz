@@ -638,6 +638,7 @@ set(python_files
   PoreSizeDistribution.py
   LocalThickness.py
   StructureMorphometry.py
+  DegreeOfAnisotropy.py
   Tortuosity.py
   FiberOrientation.py
   PowerSpectrumDensity.py
@@ -731,6 +732,7 @@ set(json_files
   PoreSizeDistribution.json
   LocalThickness.json
   StructureMorphometry.json
+  DegreeOfAnisotropy.json
   Tortuosity.json
   FiberOrientation.json
   PowerSpectrumDensity.json

@@ -110,6 +110,8 @@ void DataTransformMenu::buildTransforms()
   auto localThicknessAction = materialAnalysis->addAction("Local Thickness");
   auto morphometryAction =
     materialAnalysis->addAction("Structure Morphometry");
+  auto anisotropyAction =
+    materialAnalysis->addAction("Degree of Anisotropy");
   auto moleculeAction = materialAnalysis->addAction("Add Molecule");
 
   // === Metrics & Spectral submenu ===
@@ -258,6 +260,9 @@ void DataTransformMenu::buildTransforms()
     morphometryAction, "Structure Morphometry",
     readInPythonScript("StructureMorphometry"),
     readInJSONDescription("StructureMorphometry"));
+    anisotropyAction, "Degree of Anisotropy",
+    readInPythonScript("DegreeOfAnisotropy"),
+    readInJSONDescription("DegreeOfAnisotropy"));
 
   new AddPythonTransformReaction(
     psdAction, "Power Spectrum Density",
