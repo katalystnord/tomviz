@@ -634,6 +634,7 @@ set(python_files
   WienerFilter.py
   TV_Filter.py
   PoreSizeDistribution.py
+  LocalThickness.py
   Tortuosity.py
   FiberOrientation.py
   PowerSpectrumDensity.py
@@ -723,6 +724,7 @@ set(json_files
   WienerFilter.json
   TV_Filter.json
   PoreSizeDistribution.json
+  LocalThickness.json
   Tortuosity.json
   FiberOrientation.json
   PowerSpectrumDensity.json
