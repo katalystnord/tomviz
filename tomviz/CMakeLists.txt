@@ -537,6 +537,7 @@ set(python_files
   AddPoissonNoise.py
   BinaryThreshold.py
   AdaptiveThreshold.py
+  HysteresisThreshold.py
   CircleMask.py
   CombineDatasets.py
   FourierFilter.py
@@ -651,6 +652,7 @@ set(json_files
   PyStackRegImageAlignment.json
   BinaryThreshold.json
   AdaptiveThreshold.json
+  HysteresisThreshold.json
   CircleMask.json
   CombineDatasets.json
   FourierFilter.json
