@@ -633,6 +633,7 @@ set(python_files
   RotationAlign.py
   WienerFilter.py
   TV_Filter.py
+  Porosity.py
   PoreSizeDistribution.py
   LocalThickness.py
   Tortuosity.py
@@ -723,6 +724,7 @@ set(json_files
   RotationAlign.json
   WienerFilter.json
   TV_Filter.json
+  Porosity.json
   PoreSizeDistribution.json
   LocalThickness.json
   Tortuosity.json

@@ -101,6 +101,8 @@ void DataTransformMenu::buildTransforms()
 
   // === Material Analysis submenu ===
   QMenu* materialAnalysis = menu->addMenu("Material Analysis");
+  auto porosityAction =
+    materialAnalysis->addAction("Open and Closed Porosity");
   auto tortuosityAction = materialAnalysis->addAction("Tortuosity");
   auto fiberAction = materialAnalysis->addAction("Fiber Orientation");
   auto poreSizeAction =
@@ -234,6 +236,9 @@ void DataTransformMenu::buildTransforms()
     moleculeAction, "Add Molecule", readInPythonScript("DummyMolecule"),
     readInJSONDescription("DummyMolecule"));
 
+  new AddPythonTransformReaction(
+    porosityAction, "Open and Closed Porosity",
+    readInPythonScript("Porosity"), readInJSONDescription("Porosity"));
   new AddPythonTransformReaction(
     tortuosityAction, "Tortuosity", readInPythonScript("Tortuosity"),
     readInJSONDescription("Tortuosity"));
