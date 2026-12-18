@@ -536,6 +536,7 @@ set(exec_sources
 set(python_files
   AddPoissonNoise.py
   BinaryThreshold.py
+  AdaptiveThreshold.py
   CircleMask.py
   CombineDatasets.py
   FourierFilter.py
@@ -646,6 +647,7 @@ set(json_files
   CalibrateConeBeamGeometry.json
   PyStackRegImageAlignment.json
   BinaryThreshold.json
+  AdaptiveThreshold.json
   CircleMask.json
   CombineDatasets.json
   FourierFilter.json
