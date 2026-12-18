@@ -628,6 +628,7 @@ set(python_files
   TV_Filter.py
   PoreSizeDistribution.py
   Tortuosity.py
+  FiberOrientation.py
   PowerSpectrumDensity.py
   FourierShellCorrelation.py
   RemoveArrays.py
@@ -709,6 +710,7 @@ set(json_files
   TV_Filter.json
   PoreSizeDistribution.json
   Tortuosity.json
+  FiberOrientation.json
   PowerSpectrumDensity.json
   FourierShellCorrelation.json
   RemoveArrays.json
