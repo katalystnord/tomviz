@@ -626,6 +626,7 @@ set(python_files
   RotationAlign.py
   WienerFilter.py
   TV_Filter.py
+  Porosity.py
   PoreSizeDistribution.py
   Tortuosity.py
   PowerSpectrumDensity.py
@@ -707,6 +708,7 @@ set(json_files
   RotationAlign.json
   WienerFilter.json
   TV_Filter.json
+  Porosity.json
   PoreSizeDistribution.json
   Tortuosity.json
   PowerSpectrumDensity.json
