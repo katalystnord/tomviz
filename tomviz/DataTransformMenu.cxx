@@ -102,6 +102,8 @@ void DataTransformMenu::buildTransforms()
   // === Material Analysis submenu ===
   QMenu* materialAnalysis = menu->addMenu("Material Analysis");
   auto tortuosityAction = materialAnalysis->addAction("Tortuosity");
+  auto tortuosityFactorAction =
+    materialAnalysis->addAction("Tortuosity Factor (Diffusion)");
   auto poreSizeAction =
     materialAnalysis->addAction("Pore Size Distribution");
   auto moleculeAction = materialAnalysis->addAction("Add Molecule");
@@ -235,6 +237,10 @@ void DataTransformMenu::buildTransforms()
   new AddPythonTransformReaction(
     tortuosityAction, "Tortuosity", readInPythonScript("Tortuosity"),
     readInJSONDescription("Tortuosity"));
+  new AddPythonTransformReaction(
+    tortuosityFactorAction, "Tortuosity Factor (Diffusion)",
+    readInPythonScript("TortuosityFactor"),
+    readInJSONDescription("TortuosityFactor"));
   new AddPythonTransformReaction(
     poreSizeAction, "Pore Size Distribution",
     readInPythonScript("PoreSizeDistribution"),
