@@ -545,6 +545,7 @@ set(python_files
   FourierMask.py
   ImageMath.py
   ConnectedComponents.py
+  SeparateObjects.py
   RemoveLabels.py
   ClipEdges.py
   OtsuMultipleThreshold.py
@@ -669,6 +670,7 @@ set(json_files
   FourierMask.json
   ImageMath.json
   ConnectedComponents.json
+  SeparateObjects.json
   RemoveLabels.json
   ClipEdges.json
   ClearVolume.json
