@@ -68,6 +68,28 @@ def test_split_depth(so: ModuleType) -> None:
         assert so.separate_objects(a, dip + 0.1).max() == 1
 
 
+def test_h_maxima_transform(so: ModuleType) -> None:
+    # Against the definition, on random blobs: each object holds exactly
+    # one plateau of the h-maxima transform of the distance map
+    from scipy import ndimage
+    from skimage.morphology import local_maxima, reconstruction
+
+    noise = np.random.default_rng(4).random((40, 40, 40))
+    mask = ndimage.gaussian_filter(noise, 2) > 0.5
+    for depth, spacing in ((0.5, (1, 1, 1)), (1, (1, 1, 1)),
+                           (2, (1, 1, 1)), (1, (1, 2.5, 1))):
+        sampling = np.array(spacing) / min(spacing)
+        d = ndimage.distance_transform_edt(mask, sampling=sampling)
+        d = d.astype(np.float32) + np.float32(depth) * mask
+        flat = reconstruction(d - np.float32(depth), d)
+        plateaus, n = ndimage.label(local_maxima(flat) & mask,
+                                    structure=np.ones((3, 3, 3)))
+        out = so.separate_objects(mask, depth, spacing)
+        pairs = np.unique(np.stack([plateaus[plateaus > 0],
+                                    out[plateaus > 0]]), axis=1)
+        assert len(pairs[0]) == n == out.max() > 10
+
+
 def test_small_objects_kept(so: ModuleType) -> None:
     a = np.zeros((12, 12, 12), dtype=bool)
     a[1, 1, 1] = True
@@ -98,6 +120,14 @@ def test_touching_labels_and_corners(so: ModuleType) -> None:
     a[16, 16, 16] = a[17, 17, 17] = True
     assert (so.separate_objects(a)[a] > 0).all()
     assert (so.separate_objects(np.ones((2, 2, 2), dtype=bool)) == 1).all()
+    # Two cubes meeting at a corner, along each diagonal: the pass there
+    # is 2 below their centers
+    cubes = np.zeros((12, 12, 12), dtype=bool)
+    cubes[1:6, 1:6, 1:6] = cubes[6:11, 6:11, 6:11] = True
+    for flip in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+        a = cubes[:, ::flip[0], ::flip[1]]
+        assert so.separate_objects(a, depth=3).max() == 1
+        assert so.separate_objects(a, depth=1).max() == 2
     with pytest.raises(ValueError, match='depth'):
         so.separate_objects(a, depth=1e8)
 
