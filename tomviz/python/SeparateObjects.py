@@ -9,35 +9,120 @@ from tomviz.dataset import Dataset
 MAX_DEPTH = 1000.0
 
 
+# Half of the 26 neighbors of a voxel: each touching pair once
+_OFFSETS = [o for o in np.ndindex(3, 3, 3) if o > (1, 1, 1)]
+
+
+def _distance(mine: np.ndarray, sampling: np.ndarray) -> np.ndarray:
+    """The Euclidean distance from each voxel of mine to the nearest
+    voxel outside it, as float32. scipy's own distances take about 49
+    bytes per voxel; from its nearest-voxel indices, one slab at a time,
+    the same values take about 17."""
+    from scipy import ndimage
+
+    nearest = np.empty((3,) + mine.shape, dtype=np.int32)
+    ndimage.distance_transform_edt(mine, sampling=sampling,
+                                   return_distances=False,
+                                   return_indices=True, indices=nearest)
+    distance = np.empty(mine.shape, dtype=np.float32)
+    rows = np.arange(mine.shape[1])[:, None]
+    columns = np.arange(mine.shape[2])
+    for k in range(mine.shape[0]):
+        squared = (sampling[0] * (nearest[0, k] - k)) ** 2
+        squared += (sampling[1] * (nearest[1, k] - rows)) ** 2
+        squared += (sampling[2] * (nearest[2, k] - columns)) ** 2
+        distance[k] = np.sqrt(squared)
+    return distance
+
+
+def _highest(low: np.ndarray, high: np.ndarray, level: np.ndarray
+             ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Each pair (low, high) once, with its highest level."""
+    order = np.lexsort((level, high, low))
+    low, high, level = low[order], high[order], level[order]
+    last = np.ones(len(low), dtype=bool)
+    last[:-1] = (low[1:] != low[:-1]) | (high[1:] != high[:-1])
+    return low[last], high[last], level[last]
+
+
+def _passes(basins: np.ndarray, distance: np.ndarray
+            ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Each pair of touching basins (a < b) and the height of the highest
+    pass between them: the highest of the lower ends of their touching
+    voxel pairs."""
+    found = []
+    for offset in _OFFSETS:
+        here = tuple(slice(max(-d + 1, 0), n - max(d - 1, 0))
+                     for d, n in zip(offset, basins.shape))
+        there = tuple(slice(max(d - 1, 0), n - max(-d + 1, 0))
+                      for d, n in zip(offset, basins.shape))
+        a, b = basins[here], basins[there]
+        touch = (a != b) & (a > 0) & (b > 0)
+        a, b = a[touch], b[touch]
+        # Reduced right away: there are far fewer pairs than voxels
+        found.append(_highest(np.minimum(a, b), np.maximum(a, b),
+                              np.minimum(distance[here][touch],
+                                         distance[there][touch])))
+    return _highest(*(np.concatenate(f) for f in zip(*found)))
+
+
 def _separate(mine: np.ndarray, depth: float,
               sampling: np.ndarray) -> np.ndarray:
     """Objects numbered from 1 (0 elsewhere) in mine, the voxels of one
     input label in its bounding box; everything else is background."""
     from scipy import ndimage
-    from skimage.morphology import local_maxima, reconstruction
+    from skimage.morphology import local_maxima
     from skimage.segmentation import watershed
 
     if mine.all():
         # Nothing to measure a distance from: the volume's border is not
         # background
         return mine.astype(np.int32)
-    distance = ndimage.distance_transform_edt(
-        mine, sampling=sampling).astype(np.float32)
-    # Raised above the background by depth, so that every object keeps
-    # at least its highest maximum, however small it is
-    distance += np.float32(depth) * mine
-    # The h-maxima transform: maxima that rise no more than depth above
-    # the highest pass to one at least as high are flattened into it.
-    # Each plateau left at the top is a marker
-    flat = reconstruction(distance - np.float32(depth), distance)
-    peaks = local_maxima(flat, allow_borders=True)
-    del flat
+    distance = _distance(mine, sampling)
+    # A basin for every maximum of the distance map (full connectivity
+    # throughout, so that a voxel joined only at an edge or a corner is
+    # reached too)
+    peaks = local_maxima(distance, allow_borders=True)
     peaks &= mine
-    markers, _ = ndimage.label(peaks, structure=np.ones((3, 3, 3)))
-    del peaks
-    # Full connectivity, as for the markers, so that a voxel joined only
-    # at an edge or a corner is reached too
-    return watershed(-distance, markers, mask=mine, connectivity=3)
+    basins, count = ndimage.label(peaks, structure=np.ones((3, 3, 3)))
+    if count == 1:
+        # Every piece has a maximum of its own: this is one piece, and
+        # the watershed would give all of it to that one basin
+        return mine.astype(np.int32)
+    # Each maximum is a plateau: its height is that of any of its voxels
+    top = np.zeros(count + 1, dtype=np.float32)
+    at = np.nonzero(peaks)
+    top[basins[at]] = distance[at]
+    del peaks, at
+    basins = watershed(-distance, basins, mask=mine, connectivity=3)
+    # The h-maxima transform, by merging basins: highest passes first, a
+    # basin whose maximum rises no more than depth above the pass joins
+    # the basin across it. Basins of separate pieces never touch, so
+    # every piece keeps at least one object
+    low, high, level = _passes(basins, distance)
+    del distance
+    root = np.arange(count + 1)
+
+    def find(i: int) -> int:
+        while root[i] != i:
+            root[i] = root[root[i]]
+            i = root[i]
+        return i
+
+    h = np.float32(depth)
+    for k in np.argsort(-level, kind='stable'):
+        a, b = find(low[k]), find(high[k])
+        if a == b:
+            continue
+        if top[a] > top[b]:
+            a, b = b, a
+        if top[a] - h <= level[k]:
+            root[a] = b
+    for i in range(count + 1):
+        root[i] = find(i)
+    # Numbered from 1 in the order of their first basin
+    _, number = np.unique(root, return_inverse=True)
+    return number.astype(np.int32)[basins]
 
 
 def separate_objects(labels: np.ndarray, depth: float = 2.0,
@@ -75,10 +160,16 @@ def separate_objects(labels: np.ndarray, depth: float = 2.0,
     # Each label in its own bounding box, one voxel larger so that the
     # background around it is in it (the volume's border is not
     # background); a mask is one label, done in one pass
-    present, index = np.unique(values[foreground], return_inverse=True)
-    dense = np.zeros(labels.shape, dtype=np.int32)
-    dense[foreground] = index + 1
-    del index
+    present = values[foreground]
+    if present.size == 0 or present.min() == present.max():
+        del present
+        dense = foreground.view(np.uint8)
+    else:
+        _, index = np.unique(present, return_inverse=True)
+        del present
+        dense = np.zeros(labels.shape, dtype=np.int32)
+        dense[foreground] = index + 1
+        del index
     boxes = ndimage.find_objects(dense)
     result = np.zeros(labels.shape, dtype=np.uint32, order='F')
     count = 0
@@ -86,7 +177,7 @@ def separate_objects(labels: np.ndarray, depth: float = 2.0,
         if should_stop is not None and should_stop():
             return None
         box = tuple(slice(max(b.start - 1, 0), b.stop + 1) for b in box)
-        mine = dense[box] == k
+        mine = foreground[box] if len(boxes) == 1 else dense[box] == k
         objects = _separate(mine, depth, sampling)
         result[box][mine] = objects[mine] + count
         count += int(objects.max())
