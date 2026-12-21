@@ -104,7 +104,7 @@ def test_operator_centers_the_axis(module):
 @pytest.mark.parametrize('n_det, offset', [(160, 3.5), (160, -2.5),
                                            (161, 3.0)])
 def test_both_methods_give_the_same_shift(module, tmp_path, n_det,
-                                          offset):
+                                          offset, capsys):
     # Offsets that put the axis on a whole column, which the trial
     # reconstructions can find exactly; both methods move it to n // 2.
     # Small features: the trial reconstructions' sharpness measure needs
@@ -122,6 +122,9 @@ def test_both_methods_give_the_same_shift(module, tmp_path, n_det,
             ds, method=method, transforms_save_file=str(saved))
         with np.load(saved) as f:
             shifts[method] = float(f['shift'])
+        # The offset Stitch takes, printed for the user to copy.
+        printed = capsys.readouterr().out.split('axis offset: ')[1]
+        assert float(printed.split()[0]) == pytest.approx(offset, abs=0.05)
     assert shifts['reconstruction'] == n_det // 2 - (n_det - 1) / 2 - offset
     assert shifts['opposite'] == pytest.approx(shifts['reconstruction'],
                                                abs=0.05)

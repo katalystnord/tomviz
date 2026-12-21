@@ -58,6 +58,7 @@ class AutoTiltAxisShiftAlignmentOperator(tomviz.operators.CancelableOperator):
             shift = n // 2 - (n - 1) / 2 - offset
             print(f'shift: {shift:.3f} (from projections 180 degrees '
                   'apart)')
+            _print_axis_offset(offset)
             return self._save_and_apply(dataset, shift, apply_to_all_arrays,
                                         transforms_save_file)
 
@@ -70,6 +71,8 @@ class AutoTiltAxisShiftAlignmentOperator(tomviz.operators.CancelableOperator):
         if tiltSeries is None:
             raise RuntimeError("No scalars found!")
 
+        # The detector width before padding, which keeps the center.
+        n = tiltSeries.shape[1]
         axis = 2
         tiltSeries = pad_array(tiltSeries, padding, axis)
 
@@ -116,6 +119,7 @@ class AutoTiltAxisShiftAlignmentOperator(tomviz.operators.CancelableOperator):
 
         shift = shifts[np.argmax(I)]
         print(f'shift: {shift}')
+        _print_axis_offset(n // 2 - (n - 1) / 2 - shift)
         return self._save_and_apply(dataset, shift, apply_to_all_arrays,
                                     transforms_save_file)
 
@@ -160,6 +164,15 @@ class AutoTiltAxisShiftAlignmentOperator(tomviz.operators.CancelableOperator):
 
             # Set the result as the new scalars.
             dataset.set_scalars(name, result)
+
+
+def _print_axis_offset(offset: float) -> None:
+    """Print where the axis was, in pixels from the detector center
+    ((n - 1) / 2): the shift moves it to column n // 2, so it has about
+    the opposite sign, and Stitch takes this value instead."""
+    print(f'axis offset: {offset:.3f} pixels from the detector center '
+          '(the Rotation Axis Offset of Stitch 360-Degree '
+          'Half-Acquisition)')
 
 
 def _edges_to_zero(rows, edge=4):
