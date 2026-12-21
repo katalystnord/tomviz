@@ -330,6 +330,7 @@ void DataTransformMenu::buildSegmentation()
   auto binaryOpenAction = morphology->addAction("Binary Open");
   auto binaryCloseAction = morphology->addAction("Binary Close");
   auto fillHolesAction = morphology->addAction("Fill Holes");
+  auto skeletonizeAction = morphology->addAction("Skeletonize");
   auto binaryMinMaxCurvatureFlowAction =
     morphology->addAction("Binary MinMax Curvature Flow");
 
@@ -402,6 +403,9 @@ void DataTransformMenu::buildSegmentation()
   new AddPythonTransformReaction(fillHolesAction, "Fill Holes",
                                  readInPythonScript("FillHoles"),
                                  readInJSONDescription("FillHoles"));
+  new AddPythonTransformReaction(skeletonizeAction, "Skeletonize",
+                                 readInPythonScript("Skeletonize"),
+                                 readInJSONDescription("Skeletonize"));
   new AddPythonTransformReaction(
     binaryMinMaxCurvatureFlowAction, "Binary MinMax Curvature Flow",
     readInPythonScript("BinaryMinMaxCurvatureFlow"),
