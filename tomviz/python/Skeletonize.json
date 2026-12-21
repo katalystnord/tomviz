@@ -1,0 +1,22 @@
+{
+  "name": "Skeletonize",
+  "label": "Skeletonize",
+  "description": "Reduce a mask to its centerlines (Lee's thinning, as in scikit-image) and measure the network they form: pores, fibers, struts or vessels. The result is a label map of the skeleton, 1 on branches, 2 on junctions (voxels with three or more neighbors) and 3 on end points, and a table with a row per branch: its length along the skeleton, its mean diameter (twice the mean distance to the background, up to a voxel more than the true diameter), its number of end points (2 for a separate piece, 1 for a single voxel or a branch from an end to a junction, 0 for one between junctions or a closed loop) and its center, in the units of the voxel size. Lengths are sums of voxel steps, so curved branches read a few percent long. The thinning itself works on the voxel grid, whatever the voxel size. scikit-image's thinning loses some pieces entirely (a bar 4 voxels square, for one); such a piece is thinned again with a layer trimmed from some of its faces, and if that fails too its deepest voxel stands for it. Every nonzero voxel counts as foreground, so touching labels form one network.",
+  "externalCompatible": false,
+  "children": [
+    {
+      "name": "skeleton",
+      "label": "Skeleton",
+      "type": "label_map"
+    }
+  ],
+  "results": [
+    {
+      "name": "branches",
+      "label": "Branches",
+      "type": "table"
+    }
+  ],
+  "inputType": "LabelMap",
+  "outputType": "LabelMap"
+}
