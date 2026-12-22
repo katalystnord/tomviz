@@ -104,6 +104,8 @@ void DataTransformMenu::buildTransforms()
   auto tortuosityAction = materialAnalysis->addAction("Tortuosity");
   auto poreSizeAction =
     materialAnalysis->addAction("Pore Size Distribution");
+  auto microstructureAction =
+    materialAnalysis->addAction("Two-Point Correlation and Chord Lengths");
   auto moleculeAction = materialAnalysis->addAction("Add Molecule");
 
   // === Metrics & Spectral submenu ===
@@ -239,6 +241,10 @@ void DataTransformMenu::buildTransforms()
     poreSizeAction, "Pore Size Distribution",
     readInPythonScript("PoreSizeDistribution"),
     readInJSONDescription("PoreSizeDistribution"));
+  new AddPythonTransformReaction(
+    microstructureAction, "Two-Point Correlation and Chord Lengths",
+    readInPythonScript("MicrostructureStatistics"),
+    readInJSONDescription("MicrostructureStatistics"));
 
   new AddPythonTransformReaction(
     psdAction, "Power Spectrum Density",

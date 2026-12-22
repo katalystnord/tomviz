@@ -1,0 +1,60 @@
+{
+  "name": "MicrostructureStatistics",
+  "label": "Two-Point Correlation and Chord Lengths",
+  "description": "Statistical descriptors of one phase: the two-point correlation function, chord length distributions and the lineal path function.\n\nThe two-point correlation S2(r) is the probability that two points a distance r apart both lie in the phase: the volume fraction at 0, falling to its square beyond the structure's correlation length. It is given radially averaged and along each axis. Chords are the runs of phase voxels along x, y and z; chords cut by the edge of the volume or of the sample are left out, and the others are weighted by how many places they could fit, since the edges cut long chords more often than short ones. The lineal path L(r) is the probability that a segment of length r along an axis lies entirely in the phase.\n\nNaN voxels are outside the sample and count for nothing. Distances are in the units of the voxel spacing, in steps of the smallest one; along each axis they reach at most half of the volume's length.",
+  "externalCompatible": false,
+  "results": [
+    {
+      "name": "statistics",
+      "label": "Microstructure Statistics",
+      "type": "table"
+    },
+    {
+      "name": "two_point",
+      "label": "Two-Point Correlation",
+      "type": "table"
+    },
+    {
+      "name": "lineal_path",
+      "label": "Lineal Path",
+      "type": "table"
+    },
+    {
+      "name": "chord_lengths",
+      "label": "Chord Lengths",
+      "type": "table"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "threshold",
+      "label": "Threshold",
+      "type": "double",
+      "default": 0.5,
+      "precision": 4
+    },
+    {
+      "name": "phase",
+      "label": "Phase",
+      "type": "enumeration",
+      "default": 0,
+      "options": [
+        {
+          "At or above the threshold": "above"
+        },
+        {
+          "Below the threshold": "below"
+        }
+      ]
+    },
+    {
+      "name": "max_distance",
+      "label": "Largest Distance (0 = a quarter of the shortest side)",
+      "type": "double",
+      "default": 0.0,
+      "minimum": 0.0,
+      "maximum": 1e9
+    }
+  ],
+  "inputType": "ImageData"
+}
