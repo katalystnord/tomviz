@@ -577,6 +577,7 @@ set(python_files
   Recon_DFT_constraint.py
   Recon_WBP.py
   Recon_ConeBeam_FDK.py
+  ReconstructLargeScanToFile.py
   Recon_ConeBeam_SIRT.py
   Recon_ART.py
   Recon_SIRT.py
@@ -721,6 +722,7 @@ set(json_files
   Recon_SIRT.json
   Recon_WBP.json
   Recon_ConeBeam_FDK.json
+  ReconstructLargeScanToFile.json
   Recon_ConeBeam_SIRT.json
   Shift3D.json
   ShiftTiltSeriesRandomly.json
@@ -937,7 +939,11 @@ set(tomviz_python_conebeam_modules
   fdk.py
   filtering.py
   operator_support.py
+  reconstruct_file.py
+  scan.py
   sirt.py
+  sources.py
+  stream.py
 )
 
 file(MAKE_DIRECTORY "${tomviz_python_binary_dir}/tomviz/conebeam")

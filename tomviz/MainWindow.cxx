@@ -787,6 +787,8 @@ MainWindow::MainWindow(QWidget* parent, Qt::WindowFlags flags)
     reconstructionMenu->addAction("TomoPy Reconstruction");
   QAction* reconConeBeamFDKAction =
     reconstructionMenu->addAction("Cone-Beam FDK (X-ray CT)");
+  QAction* reconLargeScanAction =
+    reconstructionMenu->addAction("Cone-Beam FDK of a Large Scan to File");
   QAction* reconConeBeamSIRTAction =
     reconstructionMenu->addAction("Cone-Beam SIRT (X-ray CT)");
 
@@ -924,6 +926,9 @@ MainWindow::MainWindow(QWidget* parent, Qt::WindowFlags flags)
                                  "Reconstruct (Cone-Beam FDK)",
                                  readInPythonScript("Recon_ConeBeam_FDK"),
                                  readInJSONDescription("Recon_ConeBeam_FDK"));
+  new AddPythonSourceReaction(
+    reconLargeScanAction, readInPythonScript("ReconstructLargeScanToFile"),
+    readInJSONDescription("ReconstructLargeScanToFile"));
   new AddPythonTransformReaction(reconConeBeamSIRTAction,
                                  "Reconstruct (Cone-Beam SIRT)",
                                  readInPythonScript("Recon_ConeBeam_SIRT"),

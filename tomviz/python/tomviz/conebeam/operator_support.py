@@ -57,11 +57,12 @@ def build_geometry(n_angles: int, n_u: int, n_v: int,
 
 
 def build_volume(geom, volume_size_xy=0, volume_size_axial=0,
-                 voxel_size=0.0):
+                 voxel_size=0.0, check=True):
     """The volume to reconstruct; zeros mean 'cover the field of view' and
     'detector pitch over magnification'. With an offset detector the field
     of view reaches as far as the detector's long side on both sides of
-    the axis."""
+    the axis. check: refuse a volume too large for memory (see
+    check_memory); reconstructions written to a file need not fit."""
     default = geom.default_volume(
         voxel_size=voxel_size if voxel_size > 0 else None)
     nz, ny, _ = default.shape
@@ -77,7 +78,8 @@ def build_volume(geom, volume_size_xy=0, volume_size_axial=0,
     if volume_size_xy > 0:
         ny = volume_size_xy
     vol_geom = VolumeGeometry((nz, ny, ny), default.voxel_size)
-    check_memory(vol_geom)
+    if check:
+        check_memory(vol_geom)
     return vol_geom
 
 
