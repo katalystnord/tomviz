@@ -2,14 +2,15 @@
 # This source file is part of the Tomviz project, https://tomviz.org/.
 # It is released under the 3-Clause BSD License, see "LICENSE".
 ###############################################################################
-"""Reconstruct cone-beam projections on disk into a volume on disk, never
+"""Reconstruct a cone-beam scan on disk into a volume on disk, never
 holding all of either in memory (see stream.fdk_stream).
 
-    python -m tomviz.conebeam.reconstruct_file PROJECTIONS OUTPUT.emd
+    python -m tomviz.conebeam.reconstruct_file SCAN OUTPUT.emd
 
-PROJECTIONS is a .npy file of line integrals, (n_angles, rows, columns)
-in C order, or a raw file of them with --raw-shape. OUTPUT.emd opens in
-Tomviz like any other volume. Run with --help for the options.
+SCAN is a folder of TIFF files, a pattern such as "proj_*.tif", a
+multi-page TIFF, a .npy file, or a raw file with --raw-shape: intensities
+or line integrals, (n_angles, rows, columns). OUTPUT.emd opens in Tomviz
+like any other volume. Run with --help for the options.
 """
 
 import argparse
@@ -23,6 +24,7 @@ import numpy as np
 from tomviz.projectors.geometry import VolumeGeometry
 
 from .operator_support import build_geometry, build_volume
+from .scan import line_integrals, open_scan
 from .stream import RawStack, default_memory_bytes, fdk_stream
 
 
@@ -68,28 +70,6 @@ def create_emd(path: str, vol_geom: VolumeGeometry,
     return out
 
 
-def open_projections(path: str, raw_shape: Sequence[int] | None = None,
-                     raw_dtype: str = 'float32') -> RawStack:
-    """Line integrals (n_angles, rows, columns) from a .npy file, or from
-    a raw C-ordered file of raw_shape and raw_dtype."""
-    if raw_shape is not None:
-        expected = int(np.prod(raw_shape)) * np.dtype(raw_dtype).itemsize
-        if os.path.getsize(path) != expected:
-            raise ValueError(f'{path} has {os.path.getsize(path)} bytes, '
-                             f'not the {expected} of {tuple(raw_shape)} '
-                             f'{raw_dtype}')
-        return RawStack(path, raw_shape, raw_dtype)
-    if not str(path).lower().endswith('.npy'):
-        raise ValueError(f'{path}: give a .npy file, or the shape of a raw '
-                         'file')
-    stack = RawStack.npy(path)
-    if len(stack.shape) != 3:
-        stack.close()
-        raise ValueError(f'{path}: expected (angles, rows, columns), got '
-                         f'{stack.shape}')
-    return stack
-
-
 def scan_angles(n: int, angles: Sequence[float] | None,
                 arc: float, log: Callable[[str], None]) -> np.ndarray:
     """The angles in degrees: the ones given, which must be one per
@@ -108,6 +88,8 @@ def reconstruct_to_file(path: str, output: str,
                         angles: Sequence[float] | None = None,
                         arc: float = 360.0, raw_shape: Sequence[int] |
                         None = None, raw_dtype: str = 'float32',
+                        intensity: str = 'auto', i0: float = 0.0,
+                        dark_level: float = 0.0,
                         geometry_source: str = 'circular',
                         sod: float = 100.0, sdd: float = 200.0,
                         pixel_size: float = 0.1, offset_u: float = 0.0,
@@ -122,11 +104,12 @@ def reconstruct_to_file(path: str, output: str,
                         should_stop: Callable[[], bool] | None = None,
                         log: Callable[[str], None] | None = None
                         ) -> tuple[VolumeGeometry, dict | None]:
-    """FDK of the projections at path into output (.emd, or a raw float32
-    (z, y, x) file otherwise). The geometry and volume parameters are the
-    Cone-Beam FDK operator's; angles in degrees, or evenly spaced over
-    arc when not given; memory_gb: working memory, 0 for half of what is
-    available now.
+    """FDK of the scan at path (see scan.open_scan) into output (.emd, or
+    a raw float32 (z, y, x) file otherwise). The geometry and volume
+    parameters are the Cone-Beam FDK operator's; angles in degrees, or
+    evenly spaced over arc when not given; intensity, i0 and dark_level
+    as scan.line_integrals takes them; memory_gb: working memory, 0 for
+    half of what is available now.
 
     The volume is written to output + '.part' and renamed to output when
     complete: the file is allocated whole at the start, so a run that
@@ -135,10 +118,11 @@ def reconstruct_to_file(path: str, output: str,
 
     Returns (vol_geom, timings); timings is None when cancelled."""
     log = log or (lambda msg: None)
-    source = open_projections(path, raw_shape, raw_dtype)
+    scan = open_scan(path, raw_shape, raw_dtype)
     try:
-        n, n_v, n_u = source.shape
-        log(f'{n} projections of {n_v} x {n_u}')
+        n, n_v, n_u = scan.shape
+        log(f'{scan.kind}: {n} projections of {n_v} x {n_u}')
+        source = line_integrals(scan, intensity, i0, dark_level, log=log)
         geom = build_geometry(n, n_u, n_v, scan_angles(n, angles, arc, log)
                               if geometry_source != 'file' else None,
                               geometry_source, sod, sdd, pixel_size,
@@ -173,7 +157,7 @@ def reconstruct_to_file(path: str, output: str,
         if timings is not None:
             os.replace(partial, output)
     finally:
-        source.close()
+        scan.close()
     return vol_geom, timings
 
 
@@ -200,8 +184,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog='python -m tomviz.conebeam.reconstruct_file',
         description='Cone-beam FDK from projections on disk into a volume '
         'on disk, a slab at a time, for scans larger than memory.')
-    p.add_argument('projections', help='.npy, or raw with --raw-shape: '
-                   'line integrals, (angles, rows, columns)')
+    p.add_argument('scan', help='TIFF folder, pattern or file, .npy, or '
+                   'raw with --raw-shape: (angles, rows, columns)')
     p.add_argument('output', help='.emd (opens in Tomviz) or raw float32')
     p.add_argument('--raw-shape', type=int, nargs=3,
                    metavar=('ANGLES', 'ROWS', 'COLUMNS'))
@@ -224,6 +208,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     g.add_argument('--clockwise', action='store_true')
     g.add_argument('--vectors', help='ASTRA cone_vec file (12 per row), '
                    'instead of a circular orbit')
+    i = p.add_argument_group('intensities')
+    i.add_argument('--intensity', default='auto',
+                   choices=['auto', 'none', 'open-beam'],
+                   help='none: the scan holds line integrals; auto: '
+                   'floating-point data without --i0 does')
+    i.add_argument('--i0', type=float, default=0.0,
+                   help='open-beam level (0: estimated per projection)')
+    i.add_argument('--dark-level', type=float, default=0.0)
     r = p.add_argument_group('reconstruction')
     r.add_argument('--filter', default='ram-lak')
     r.add_argument('--short-scan', default='auto',
@@ -251,8 +243,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         angles = np.loadtxt(a.angles, ndmin=1) if a.angles else None
         _, t = reconstruct_to_file(
-            a.projections, a.output, angles=angles, arc=a.arc,
+            a.scan, a.output, angles=angles, arc=a.arc,
             raw_shape=a.raw_shape, raw_dtype=a.raw_dtype,
+            intensity=a.intensity, i0=a.i0, dark_level=a.dark_level,
             geometry_source='file' if a.vectors else 'circular',
             sod=a.sod, sdd=a.sdd, pixel_size=a.pixel_size,
             offset_u=a.offset_u, offset_v=a.offset_v,
