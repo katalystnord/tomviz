@@ -897,6 +897,7 @@ set(tomviz_python_conebeam_modules
   fdk.py
   filtering.py
   operator_support.py
+  stream.py
 )
 
 file(MAKE_DIRECTORY "${tomviz_python_binary_dir}/tomviz/conebeam")
