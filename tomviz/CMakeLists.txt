@@ -897,6 +897,7 @@ set(tomviz_python_conebeam_modules
   fdk.py
   filtering.py
   operator_support.py
+  reconstruct_file.py
   stream.py
 )
 
