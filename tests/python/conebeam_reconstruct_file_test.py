@@ -36,7 +36,7 @@ def test_the_emd_holds_the_volume_as_tomviz_does(
     notes = []
     vg, t = rf.reconstruct_to_file(str(path), str(out), memory_gb=0.001,
                                    log=notes.append, **GEOMETRY)
-    assert 'evenly spaced over 360 degrees' in notes[1]
+    assert any('evenly spaced over 360 degrees' in n for n in notes)
     assert t['slabs'] > 1 and not Path(f'{out}.part').exists()
     expected = fdk(np.load(path), g, vg, threads=2)
     with h5py.File(out, 'r') as f:
@@ -89,4 +89,4 @@ def test_angles_must_match_and_the_command_line(
     assert 'Done in' in capsys.readouterr().out
     assert (tmp_path / 'v.raw').stat().st_size == 4 * 32 * 40 * 40
     assert rf.main([str(tmp_path / 'angles.txt'), 'x.emd']) == 1
-    assert 'give a .npy file' in capsys.readouterr().err
+    assert 'give a TIFF folder' in capsys.readouterr().err

@@ -898,6 +898,8 @@ set(tomviz_python_conebeam_modules
   filtering.py
   operator_support.py
   reconstruct_file.py
+  scan.py
+  sources.py
   stream.py
 )
 
