@@ -326,7 +326,8 @@ def preweight_and_filter(
         pad: tuple[int, int] = (0, 0),
         progress: Callable[[int, int], None] | None = None,
         should_stop: Callable[[], bool] | None = None,
-        threads: int | None = None) -> tuple[np.ndarray | None, str]:
+        threads: int | None = None,
+        views: np.ndarray | None = None) -> tuple[np.ndarray | None, str]:
     """Turn raw line-integral projections (n_angles, n_v, n_u) into filtered
     projections ready for FDK backprojection. Every weight except the
     backprojection's own distance weight is folded in here, including the
@@ -338,16 +339,20 @@ def preweight_and_filter(
     after the last (see offset_padding); backproject them with
     pad_detector(geom, low, high).
 
+    views: the indices of the projections given, when they are only some
+    of geom's; the weights still come from the whole scan.
+
     progress(done, total) is called every few projections; should_stop()
     is polled as often, and when it says True this returns (None, note).
 
     Returns (filtered float32 array, note about the redundancy weights).
     """
     proj = np.asarray(projections)
-    if proj.shape != (geom.n_angles, geom.n_v, geom.n_u):
+    views = np.arange(geom.n_angles) if views is None else np.asarray(views)
+    if proj.shape != (len(views), geom.n_v, geom.n_u):
         raise ValueError(
             f'Projections have shape {proj.shape}, geometry expects '
-            f'{(geom.n_angles, geom.n_v, geom.n_u)}')
+            f'{(len(views), geom.n_v, geom.n_u)}')
     low, high = (int(p) for p in pad)
     if out is None:
         out = np.empty(proj.shape[:2] + (geom.n_u + low + high,),
@@ -372,12 +377,12 @@ def preweight_and_filter(
         fft, fft_kw = np.fft, {}
 
     cos_key, cos_w = None, None
-    for k in range(geom.n_angles):
-        if k % 8 == 0:
+    for j, k in enumerate(views):
+        if j % 8 == 0:
             if should_stop is not None and should_stop():
                 return None, note
             if progress is not None:
-                progress(k, geom.n_angles)
+                progress(j, len(views))
         # The cosine weight depends on the principal point, the distance
         # and the pixel steps, which on a circular orbit are the same for
         # every projection: compute it again only when they change (beyond
@@ -400,13 +405,13 @@ def preweight_and_filter(
         # they join the per-column redundancy weight in one multiply.
         tau = pitch_u[k] * sod[k] / sdd[k]
         column = (red[k] * (dbeta[k] / tau)).astype(np.float32)
-        row = proj[k] * cos_w
+        row = proj[j] * cos_w
         row *= column[None, :]
         F = fft.rfft(row, n=n_fft, axis=1, **fft_kw)
         F *= H
         res = fft.irfft(F, n=n_fft, axis=1, **fft_kw)
         # Columns before 0 are at the end of the circular result.
         if low:
-            out[k, :, :low] = res[:, n_fft - low:]
-        out[k, :, low:] = res[:, :geom.n_u + high]
+            out[j, :, :low] = res[:, n_fft - low:]
+        out[j, :, low:] = res[:, :geom.n_u + high]
     return out, note

@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from tomviz.conebeam import fdk, stream
+from tomviz.conebeam.filtering import offset_padding
 from tomviz.projectors import ConeGeometry, VolumeGeometry
 
 from ellipsoid_phantom import EllipsoidPhantom
@@ -34,41 +35,79 @@ def run(tmp_path: Path, proj: np.ndarray, g: ConeGeometry,
 
 @pytest.mark.parametrize('angles,kw', [
     (FULL, {}),
-    (np.arange(0, 200, 2.0), {}),
+    (np.arange(0, 201, 2.0), {}),  # 101: groups of unequal size
     (FULL, dict(offset_u=-18.0)),
 ], ids=['full', 'short', 'offset-detector'])
+@pytest.mark.parametrize('budget', [1 << 20, 400 << 10],
+                         ids=['slabs', 'passes'])
 def test_streamed_equals_in_memory(tmp_path: Path, angles: np.ndarray,
-                                   kw: dict) -> None:
+                                   kw: dict, budget: int) -> None:
     g = ConeGeometry.circular(angles, 200.0, 400.0, 0.8, 0.8, 56, 48, **kw)
     vg = VolumeGeometry((32, 32, 32), 0.5)
     proj = EllipsoidPhantom.shepp_logan(radius=7.0).project(g)
     expected = fdk(proj, g, vg, threads=2)
-    # A budget of a few slices' worth forces many slabs
+    # A budget of a few slices' worth forces many slabs; a smaller one,
+    # too small for one slice with all the projections, forces passes
+    # over the volume with groups of them, whose weights must still be
+    # those of the whole scan
     notes = []
-    vol, t = run(tmp_path, proj, g, vg, memory_bytes=1 << 20,
+    vol, t = run(tmp_path, proj, g, vg, memory_bytes=budget,
                  log=notes.append)
     assert t['slabs'] >= 3
-    # Neighboring slabs share rows, which are read and filtered once
-    assert t['rows'] <= g.n_v
+    if budget < 1 << 20:
+        assert t['passes'] >= 2
+        # Slabs as thick as one group's share of the projections allows
+        n_u = g.n_u + sum(offset_padding(g, 'auto'))
+        assert t['slabs'] == len(stream.plan_slabs(
+            g, vg, budget, n_u, n_views=-(-g.n_angles // t['passes'])))
+    # Neighboring slabs share rows, which are read and filtered once a pass
+    assert t['rows'] <= t['passes'] * g.n_v
     np.testing.assert_allclose(vol, expected, rtol=0,
                                atol=1e-5 * np.abs(expected).max())
     assert any(n.startswith('Redundancy weights') for n in notes)
 
 
-def test_slabs_of_one_slice(tmp_path: Path) -> None:
-    # A budget too small for even one slice: every slab is one slice,
-    # which the log warns about, and which the CPU backprojects cut
-    # across y so that every thread has work
+def test_the_fewest_groups_whose_slices_fit() -> None:
+    g = ConeGeometry.circular(np.arange(0, 360, 3.6), 200.0, 400.0, 0.8,
+                              0.8, 40, 32)
+    vg = VolumeGeometry((12, 16, 16), 0.5)
+
+    def fits(n_views: int, budget: int) -> bool:
+        notes = []
+        stream.plan_slabs(g, vg, budget, n_views=n_views, log=notes.append)
+        return not notes
+
+    for budget in range(20_000, 600_000, 7_919):
+        groups = stream.projection_groups(g, vg, budget)
+        assert fits(-(-100 // groups), budget)
+        assert groups == 1 or not fits(-(-100 // (groups - 1)), budget)
+
+
+def test_thin_slabs_and_stored_slabs(tmp_path: Path) -> None:
+    # Slabs thinner than the thread count are backprojected on the CPU
+    # cut across y, so that every thread has work
     g = ConeGeometry.circular(FULL, 200.0, 400.0, 0.8, 0.8, 40, 32)
-    vg = VolumeGeometry((8, 24, 24), 0.5)
-    proj = EllipsoidPhantom.shepp_logan(radius=5.0).project(g)
+    vg = VolumeGeometry((2, 24, 24), 0.5, center=(1.0, 0.0, 0.0))
+    f = np.random.default_rng(0).random((g.n_angles, 32, 40), np.float32)
+    cpu = stream.backproject_cpu.backproject
+    split = stream._backproject(cpu, f, g, vg, '1', 4,
+                                progress=lambda d, t: None,
+                                should_stop=lambda: False)
+    np.testing.assert_allclose(split, cpu(f, g, vg, threads=1), rtol=1e-6)
+    # A slice that does not fit even with one projection: the log says so
     notes = []
-    vol, t = run(tmp_path, proj, g, vg, memory_bytes=1, log=notes.append)
-    assert t['slabs'] == 8
+    stream.plan_slabs(g, vg, 1, log=notes.append)
     assert notes[0].startswith('Warning: some single slices need')
-    expected = fdk(proj, g, vg, threads=2)
-    np.testing.assert_allclose(vol, expected, rtol=0,
-                               atol=1e-5 * np.abs(expected).max())
+    # Slabs added to a volume stored in another order of rows and columns
+    target = stream.RawStack(str(tmp_path / 'v.raw'), (3, 2, 4), mode='w',
+                             transpose=(0, 2, 1))
+    a = np.arange(24, dtype=np.float32).reshape(3, 2, 4)
+    target.write_slab(0, a)
+    target.add_slab(1, a[1:])
+    target.close()
+    stored = np.fromfile(tmp_path / 'v.raw', np.float32).reshape(3, 4, 2)
+    np.testing.assert_array_equal(stored.transpose(0, 2, 1),
+                                  a + np.concatenate([0 * a[:1], a[1:]]))
     with pytest.raises(ValueError, match='Only rows and columns'):
         stream.RawStack(str(tmp_path / 'x.raw'), vg.shape, mode='w',
                         transpose=(1, 0, 2))
@@ -163,9 +202,10 @@ class Projections:
     def __init__(self, data: np.ndarray) -> None:
         self.data, self.shape, self.reads = data, data.shape, 0
 
-    def read_rows(self, r0: int, r1: int) -> np.ndarray:
+    def read_rows(self, r0: int, r1: int,
+                  views: np.ndarray | None = None) -> np.ndarray:
         self.reads += 1
-        return self.data[:, r0:r1]
+        return self.data[slice(None) if views is None else views, r0:r1]
 
 
 def test_pieces_and_row_windows() -> None:

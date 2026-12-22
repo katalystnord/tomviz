@@ -118,27 +118,43 @@ class RawStack:
     def close(self) -> None:
         os.close(self.fd)
 
-    def read_rows(self, r0: int, r1: int) -> np.ndarray:
-        """All frames, rows r0..r1: an (n, r1 - r0, n_u) array."""
+    def read_rows(self, r0: int, r1: int,
+                  views: np.ndarray | None = None) -> np.ndarray:
+        """Rows r0..r1 of every frame, or of the frames listed in views:
+        an (n, r1 - r0, n_u) array."""
         n, n_v, n_u = self.shape
         if not 0 <= r0 < r1 <= n_v:
             raise ValueError(f'Rows {r0} to {r1} of {n_v}')
-        out = np.empty((n, r1 - r0, n_u), dtype=self.dtype)
-        for k in range(n):
+        views = range(n) if views is None else views
+        out = np.empty((len(views), r1 - r0, n_u), dtype=self.dtype)
+        for j, k in enumerate(views):
             start = self.offset + (k * n_v + r0) * n_u * self.dtype.itemsize
             try:
-                read_at(self.fd, memoryview(out[k]).cast('B'), start)
+                read_at(self.fd, memoryview(out[j]).cast('B'), start)
             except OSError as e:
                 raise OSError(f'{self.path}: {e}') from e
         return out
 
-    def write_slab(self, z0: int, data: np.ndarray) -> None:
-        """data (nz, ny, nx) at slices z0.. of the volume."""
+    def _as_stored(self, z0: int, data: np.ndarray
+                   ) -> tuple[np.ndarray, int]:
+        """data (nz, ny, nx) as the file stores slices z0.., and where."""
         if self.transpose is not None:
             data = np.transpose(data, self.transpose)
         data = np.ascontiguousarray(data, dtype=self.dtype)
-        start = self.offset + z0 * data[0].size * self.dtype.itemsize
+        return data, self.offset + z0 * data[0].size * self.dtype.itemsize
+
+    def write_slab(self, z0: int, data: np.ndarray) -> None:
+        """data (nz, ny, nx) at slices z0.. of the volume."""
+        data, start = self._as_stored(z0, data)
         write_at(self.fd, memoryview(data).cast('B'), start)
+
+    def add_slab(self, z0: int, data: np.ndarray) -> None:
+        """data (nz, ny, nx) added to slices z0.. of the volume."""
+        data, start = self._as_stored(z0, data)
+        stored = np.empty_like(data)
+        read_at(self.fd, memoryview(stored).cast('B'), start)
+        stored += data
+        write_at(self.fd, memoryview(stored).cast('B'), start)
 
 
 def crop_rows(geom: ConeGeometry, r0: int, r1: int) -> ConeGeometry:
@@ -211,18 +227,43 @@ def slab_bytes(n_angles: int, rows: int, n_u: int, slices: int, ny: int,
     return 4 * (3 * n_angles * rows * n_u + 3 * slices * ny * nx)
 
 
+def projection_groups(geom: ConeGeometry, vol_geom: VolumeGeometry,
+                      memory_bytes: int, n_u: int | None = None,
+                      planes: tuple[np.ndarray, np.ndarray] | None = None
+                      ) -> int:
+    """The fewest groups of projections for which every single slice
+    fits in memory_bytes with one group's share of the projections. With
+    a cone beam, a slice far from the midplane projects onto a tall band
+    of detector rows, and with thousands of projections that band alone
+    can exceed the memory. planes: _plane_rows(geom, vol_geom), if known."""
+    nz, ny, nx = vol_geom.shape
+    n, n_u = geom.n_angles, n_u or geom.n_u
+    low, high = planes or _plane_rows(geom, vol_geom)
+    lo = np.minimum(low[:-1], low[1:])
+    hi = np.maximum(high[:-1], high[1:])
+    rows = max(r1 - r0 for r0, r1 in (_window(a, b, geom.n_v)
+                                      for a, b in zip(lo, hi)))
+    for groups in range(1, n + 1):
+        if slab_bytes(-(-n // groups), rows, n_u, 1, ny, nx) <= memory_bytes:
+            return groups
+    return n
+
+
 def plan_slabs(geom: ConeGeometry, vol_geom: VolumeGeometry,
                memory_bytes: int, n_u: int | None = None,
-               log: Callable[[str], None] | None = None
+               log: Callable[[str], None] | None = None,
+               n_views: int | None = None,
+               planes: tuple[np.ndarray, np.ndarray] | None = None
                ) -> list[tuple[int, int, int, int]]:
     """Slabs (z0, z1, r0, r1), each as thick as fits in memory_bytes
     (approximately: library overheads come on top). n_u: the width of the
-    filtered rows, wider than the detector when it is padded. A slice
-    that does not fit on its own still makes a slab, and log says how
-    much memory it needs."""
+    filtered rows, wider than the detector when it is padded. n_views:
+    the projections backprojected at once (default: all). A slice that
+    does not fit on its own still makes a slab, and log says how much
+    memory it needs. planes: _plane_rows(geom, vol_geom), if known."""
     nz, ny, nx = vol_geom.shape
-    n, n_u = geom.n_angles, n_u or geom.n_u
-    low, high = _plane_rows(geom, vol_geom)
+    n, n_u = n_views or geom.n_angles, n_u or geom.n_u
+    low, high = planes or _plane_rows(geom, vol_geom)
 
     def need(z0: int, z1: int) -> int:
         r0, r1 = _window(low[z0:z1 + 1].min(), high[z0:z1 + 1].max(),
@@ -265,18 +306,20 @@ class _Filterer:
     """The reading and filtering stages of fdk_stream: for slab i, the
     rows new to it read (in a reader thread, a slab ahead) and filtered,
     plus the filtered rows it shares with slab i - 1. Stops early when
-    halt is set."""
+    halt is set. views: only these projections (default: all)."""
 
     def __init__(self, source: RawStack, geom: ConeGeometry,
                  slabs: list[tuple[int, int, int, int]],
                  pad: tuple[int, int], filter_args: tuple,
                  halt: threading.Event, threads: int | None,
-                 times: dict[str, float]) -> None:
+                 times: dict[str, float],
+                 views: np.ndarray | None = None) -> None:
         self.source, self.geom, self.slabs, self.pad = (source, geom, slabs,
                                                         pad)
         self.filter_args, self.halt, self.threads = (filter_args, halt,
                                                      threads)
-        self.times = times
+        self.times, self.views = times, views
+        self.n = geom.n_angles if views is None else len(views)
         self.note = None
         windows = [(r0, r1) for _, _, r0, r1 in slabs]
         self.pieces = [new_pieces(w, windows[i - 1] if i else None)
@@ -290,7 +333,9 @@ class _Filterer:
         for a, b in self.pieces[i]:
             if self.halt.is_set():
                 return None
-            rows.append(self.source.read_rows(a, b))
+            # Only sources that are read in groups need to take views
+            rows.append(self.source.read_rows(a, b) if self.views is None
+                        else self.source.read_rows(a, b, self.views))
         return rows
 
     def filter_slab(self, i: int) -> np.ndarray | None:
@@ -303,14 +348,14 @@ class _Filterer:
             return None
         _, _, r0, r1 = self.slabs[i]
         width = self.geom.n_u + sum(self.pad)
-        filtered = np.empty((self.geom.n_angles, r1 - r0, width),
-                            dtype=np.float32)
+        filtered = np.empty((self.n, r1 - r0, width), dtype=np.float32)
         for (p0, p1), rows in zip(self.pieces[i], raw):
             done, self.note = preweight_and_filter(
                 rows.astype(np.float32, copy=False),
                 crop_rows(self.geom, p0, p1), *self.filter_args,
                 out=filtered[:, p0 - r0:p1 - r0], pad=self.pad,
-                should_stop=self.halt.is_set, threads=self.threads)
+                should_stop=self.halt.is_set, threads=self.threads,
+                views=self.views)
             if done is None:
                 return None
             self.times['rows'] += p1 - p0
@@ -394,6 +439,93 @@ def _backproject(backproject: Callable, filtered: np.ndarray,
                            'again, or choose the CPU') from e
 
 
+def _views(geom: ConeGeometry, views: np.ndarray | None) -> ConeGeometry:
+    """The geometry of only the projections listed in views."""
+    if views is None:
+        return geom
+    nominal = geom.nominal_angles
+    return dataclasses.replace(
+        geom, source=geom.source[views], det_center=geom.det_center[views],
+        det_u=geom.det_u[views], det_v=geom.det_v[views],
+        nominal_angles=None if nominal is None else nominal[views])
+
+
+@dataclasses.dataclass
+class _Pass:
+    """What one pass over the volume needs, beyond the slabs."""
+    source: RawStack
+    geom: ConeGeometry
+    vol_geom: VolumeGeometry
+    target: RawStack
+    pad: tuple[int, int]
+    filter_args: tuple
+    backproject: Callable
+    threads: int | None
+    stop: Callable[[], bool]
+    log: Callable[[str], None]
+    times: dict[str, float]
+
+
+def _one_pass(p: _Pass, slabs: list[tuple[int, int, int, int]],
+              views: np.ndarray | None, add: bool,
+              progress: Callable[[float], None]) -> bool:
+    """Backproject the projections in views (default: all) into every
+    slab, written to the target, or added to what it holds when add is
+    True. Returns False when stopped."""
+    t = p.times
+    halt = threading.Event()
+    filterer = _Filterer(p.source, p.geom, slabs, p.pad, p.filter_args,
+                         halt, p.threads, t, views)
+    filter_thread = ThreadPoolExecutor(1)
+    writer = ThreadPoolExecutor(1)
+    store = p.target.add_slab if add else p.target.write_slab
+    writes = [writer.submit(lambda: None)]
+    try:
+        next_filtered = filter_thread.submit(filterer.filter_slab, 0)
+        for i, (z0, z1, r0, r1) in enumerate(slabs):
+            filtered = next_filtered.result()
+            if filtered is None or p.stop():
+                writes.pop().result()  # a failed write still counts
+                return False
+            if i == 0 and not add:
+                p.log(f'Redundancy weights: {filterer.note}')
+            if i + 1 < len(slabs):
+                next_filtered = filter_thread.submit(filterer.filter_slab,
+                                                     i + 1)
+
+            def slab_progress(done: float, total: float, i: int = i) -> None:
+                progress((i + done / max(total, 1)) / len(slabs))
+
+            # Progress and cancel within the slab too: slabs can hold
+            # hundreds of slices and take minutes.
+            a = time.perf_counter()
+            geom = _views(pad_detector(crop_rows(p.geom, r0, r1), *p.pad),
+                          views)
+            vol = _backproject(
+                p.backproject, filtered, geom,
+                slab_geometry(p.vol_geom, z0, z1),
+                f'{i + 1} of {len(slabs)}', p.threads,
+                progress=slab_progress, should_stop=p.stop)
+            t['backproject'] += time.perf_counter() - a
+            del filtered
+            if vol is None:
+                writes.pop().result()
+                return False
+            a = time.perf_counter()
+            writes.pop().result()
+            t['write'] += time.perf_counter() - a
+            writes.append(writer.submit(store, z0, vol))
+        a = time.perf_counter()
+        writes.pop().result()
+        t['write'] += time.perf_counter() - a
+    finally:
+        halt.set()
+        for pool in (filter_thread, writer):
+            pool.shutdown(wait=True, cancel_futures=True)
+        filterer.close()
+    return True
+
+
 def fdk_stream(source: RawStack, geom: ConeGeometry,
                vol_geom: VolumeGeometry, target: RawStack,
                filter_name: str = 'ram-lak', cutoff: float = 1.0,
@@ -416,12 +548,18 @@ def fdk_stream(source: RawStack, geom: ConeGeometry,
     stores the previous one. progress, should_stop and log are called on
     the calling thread only.
 
+    When even one slice with all the projections needs more than
+    memory_bytes, the projections are split into groups, and each group
+    makes a pass over the volume: the first writes it, the others add to
+    it. The source then also needs read_rows(r0, r1, views), for the
+    projections in views only, and the target add_slab(z0, slab).
+
     If the GPU fails part way, this stops with a RuntimeError rather than
     going on on the CPU, which for a volume this size could take days.
 
     Returns None when should_stop() said True, else the seconds spent
     reading, filtering, backprojecting, writing and in all, the number of
-    slabs, and the detector rows read and filtered."""
+    slabs and of passes, and the detector rows read and filtered."""
     log = log or (lambda msg: None)
     stop = should_stop or (lambda: False)
     if tuple(source.shape) != (geom.n_angles, geom.n_v, geom.n_u):
@@ -432,60 +570,32 @@ def fdk_stream(source: RawStack, geom: ConeGeometry,
     backproject, where = choose_backprojector(backend)
     # Depends only on the columns, so it holds for every row crop
     pad = offset_padding(geom, short_scan)
-    slabs = plan_slabs(geom, vol_geom, memory_bytes or
-                       default_memory_bytes(), geom.n_u + sum(pad), log)
+    n_u = geom.n_u + sum(pad)
+    budget = memory_bytes or default_memory_bytes()
+    planes = _plane_rows(geom, vol_geom)
+    groups = projection_groups(geom, vol_geom, budget, n_u, planes)
+    if groups == 1:
+        views = [None]
+    else:
+        views = np.array_split(np.arange(geom.n_angles), groups)
+        log(f'{groups} passes over the volume, each with about '
+            f'{len(views[0])} of the {geom.n_angles} projections: one '
+            'slice with all of them needs more than the working memory')
+    slabs = plan_slabs(geom, vol_geom, budget, n_u, log,
+                       None if groups == 1 else len(views[0]), planes)
     log(f'{len(slabs)} slabs; backprojection on {where}')
     t = dict(read=0.0, filter=0.0, backproject=0.0, write=0.0, total=0.0,
-             slabs=len(slabs), rows=0)
-
+             slabs=len(slabs), passes=groups, rows=0)
+    p = _Pass(source, geom, vol_geom, target, pad,
+              (filter_name, cutoff, short_scan), backproject, threads, stop,
+              log, t)
     start = time.perf_counter()
-    halt = threading.Event()
-    filterer = _Filterer(source, geom, slabs, pad,
-                         (filter_name, cutoff, short_scan), halt, threads, t)
-    filter_thread = ThreadPoolExecutor(1)
-    writer = ThreadPoolExecutor(1)
-    writes = [writer.submit(lambda: None)]
-    try:
-        next_filtered = filter_thread.submit(filterer.filter_slab, 0)
-        for i, (z0, z1, r0, r1) in enumerate(slabs):
-            filtered = next_filtered.result()
-            if filtered is None or stop():
-                writes.pop().result()  # a failed write still counts
-                return None
-            if i == 0:
-                log(f'Redundancy weights: {filterer.note}')
-            if i + 1 < len(slabs):
-                next_filtered = filter_thread.submit(filterer.filter_slab,
-                                                     i + 1)
+    for g, v in enumerate(views):
+        def pass_progress(f: float, g: int = g) -> None:
+            if progress is not None:
+                progress((g + f) / groups)
 
-            def slab_progress(done: float, total: float, i: int = i) -> None:
-                if progress is not None:
-                    progress((i + done / max(total, 1)) / len(slabs))
-
-            # Progress and cancel within the slab too: slabs can hold
-            # hundreds of slices and take minutes.
-            a = time.perf_counter()
-            vol = _backproject(
-                backproject, filtered,
-                pad_detector(crop_rows(geom, r0, r1), *pad),
-                slab_geometry(vol_geom, z0, z1), f'{i + 1} of {len(slabs)}',
-                threads, progress=slab_progress, should_stop=stop)
-            t['backproject'] += time.perf_counter() - a
-            del filtered
-            if vol is None:
-                writes.pop().result()
-                return None
-            a = time.perf_counter()
-            writes.pop().result()
-            t['write'] += time.perf_counter() - a
-            writes.append(writer.submit(target.write_slab, z0, vol))
-        a = time.perf_counter()
-        writes.pop().result()
-        t['write'] += time.perf_counter() - a
-    finally:
-        halt.set()
-        for pool in (filter_thread, writer):
-            pool.shutdown(wait=True, cancel_futures=True)
-        filterer.close()
+        if not _one_pass(p, slabs, v, g > 0, pass_progress):
+            return None
     t['total'] = time.perf_counter() - start
     return t

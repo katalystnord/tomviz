@@ -12,7 +12,7 @@ import tifffile
 from tomviz.conebeam import fdk
 from tomviz.conebeam.reconstruct_file import reconstruct_to_file
 from tomviz.conebeam.scan import line_integrals, open_scan
-from tomviz.conebeam.sources import FrameFiles
+from tomviz.conebeam.sources import FrameFiles, LineIntegrals
 from tomviz.projectors import ConeGeometry
 
 from ellipsoid_phantom import EllipsoidPhantom
@@ -78,8 +78,18 @@ def test_intensities_give_the_line_integrals_volume(tmp_path: Path) -> None:
         line_integrals(scan, i0=60100, dark_level=100).read_rows(0, 24), p,
         atol=1e-3)
     # Estimated from the brightest pixels: the open beam around the object
-    estimated = line_integrals(scan, dark_level=100).read_rows(0, 24)
+    corrected = line_integrals(scan, dark_level=100)
+    estimated = corrected.read_rows(0, 24)
     np.testing.assert_allclose(estimated, p, atol=1e-3)
+    # Some projections only, with their own open-beam levels, for
+    # reconstructions in passes over groups of projections
+    views = np.array([3, 7, 50])
+    np.testing.assert_array_equal(scan.source.read_rows(4, 9, views),
+                                  scan.source.read_rows(4, 9)[views])
+    levels = 60100 + 10.0 * np.arange(len(counts))
+    own = LineIntegrals(scan.source, levels, 100)
+    np.testing.assert_array_equal(own.read_rows(0, 24, views),
+                                  own.read_rows(0, 24)[views])
     vg, _ = reconstruct_to_file(str(folder), str(tmp_path / 'v.raw'),
                                 i0=60100, dark_level=100, sod=200.0,
                                 sdd=400.0, pixel_size=0.8, max_threads=2,

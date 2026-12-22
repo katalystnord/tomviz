@@ -125,11 +125,14 @@ class FrameFiles:
             os.close(fd)
         out[...] = buf
 
-    def read_rows(self, r0: int, r1: int) -> np.ndarray:
-        out = np.empty((self.shape[0], r1 - r0, self.shape[2]), np.float32)
+    def read_rows(self, r0: int, r1: int,
+                  views: np.ndarray | None = None) -> np.ndarray:
+        """Rows r0..r1 of every frame, or of the frames listed in views."""
+        views = range(self.shape[0]) if views is None else views
+        out = np.empty((len(views), r1 - r0, self.shape[2]), np.float32)
         with ThreadPoolExecutor(self.threads) as pool:
-            for f in [pool.submit(self._read_frame, k, r0, r1, out[k])
-                      for k in range(self.shape[0])]:
+            for f in [pool.submit(self._read_frame, k, r0, r1, out[j])
+                      for j, k in enumerate(views)]:
                 f.result()
         return out
 
@@ -137,16 +140,18 @@ class FrameFiles:
         pass
 
 
-def _as_band(value: object, r0: int, r1: int) -> np.ndarray:
+def _as_band(value: object, r0: int, r1: int,
+             views: np.ndarray | None = None) -> np.ndarray:
     """A scalar, a frame (rows, columns) or per-projection levels (n,)
-    cut to rows r0..r1, shaped to broadcast over (n, rows, columns)."""
+    cut to rows r0..r1 (and to the projections in views), shaped to
+    broadcast over (n, rows, columns)."""
     if value is None:
         return np.float32(0)
     value = np.asarray(value, dtype=np.float32)
     if value.ndim == 0:
         return value
     if value.ndim == 1:
-        return value[:, None, None]
+        return (value if views is None else value[views])[:, None, None]
     return value[r0:r1]
 
 
@@ -173,12 +178,16 @@ class LineIntegrals:
             raise ValueError('The open beam must be brighter than the dark '
                              'level')
 
-    def read_rows(self, r0: int, r1: int) -> np.ndarray:
+    def read_rows(self, r0: int, r1: int,
+                  views: np.ndarray | None = None) -> np.ndarray:
+        """Rows r0..r1 of every projection, or of those listed in views."""
         # Sources may return integer counts (RawStack keeps the file's
         # dtype): corrected in float32, in place only on a float32 band
-        t = np.asarray(self.source.read_rows(r0, r1), dtype=np.float32)
-        dark = _as_band(self.dark, r0, r1)
-        gain = _as_band(self.flat, r0, r1) - dark
+        t = np.asarray(self.source.read_rows(r0, r1) if views is None else
+                       self.source.read_rows(r0, r1, views),
+                       dtype=np.float32)
+        dark = _as_band(self.dark, r0, r1, views)
+        gain = _as_band(self.flat, r0, r1, views) - dark
         dead = gain <= 0
         gain = np.where(dead, np.float32(1), gain)
         t -= dark
