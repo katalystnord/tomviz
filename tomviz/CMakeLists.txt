@@ -642,6 +642,9 @@ set(python_files
   TV_Filter.py
   Porosity.py
   PoreSizeDistribution.py
+  PoreNetwork.py
+  ParticleContacts.py
+  MicrostructureStatistics.py
   LocalThickness.py
   StructureMorphometry.py
   DegreeOfAnisotropy.py
@@ -743,6 +746,9 @@ set(json_files
   TV_Filter.json
   Porosity.json
   PoreSizeDistribution.json
+  PoreNetwork.json
+  ParticleContacts.json
+  MicrostructureStatistics.json
   LocalThickness.json
   StructureMorphometry.json
   DegreeOfAnisotropy.json

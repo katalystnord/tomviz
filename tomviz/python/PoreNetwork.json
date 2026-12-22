@@ -1,0 +1,25 @@
+{
+  "name": "PoreNetwork",
+  "label": "Pore Network",
+  "description": "A pore network from a label map of pores (one whole number per pore, 0 and below for the solid), as in SNOW (Gostick, 2017): the pores and the throats that connect them, ready for permeability and transport models or for comparing samples.\n\nThe pore space should first be split into pores, for example with Separate Objects on the pore phase, which cuts it at the narrow necks of its distance map as SNOW does.\n\nThe results are three tables. Pores: volume, equivalent diameter (of the sphere of the same volume), inscribed diameter (of the largest sphere inside the pore), extended diameter (of the largest sphere in the pore space centered in the pore, which may reach into its neighbors), center, coordination number and whether the pore reaches the edge of the volume. Throats: the two pores, the area where they meet, the area of the voxel faces they share, the inscribed diameter (of the largest sphere in the pore space centered where they meet, on the narrower side) and the distance between the pores' centers. The area where two pores meet is the length of the sum of the shared faces' normals: for a flat interface, its area at any tilt; the staircase of voxel faces is larger by up to a factor of the square root of 3. The summary gives the porosity, the counts, the mean coordination number (also for the pores that do not reach the edge, whose throats are all inside the volume) and the mean diameters.\n\nThe edge of the volume is not solid: distances reach the nearest solid inside the volume, so pores cut by the edge can look wider than they are. Lengths are in the units of the voxel spacing.",
+  "externalCompatible": false,
+  "results": [
+    {
+      "name": "network_summary",
+      "label": "Network Summary",
+      "type": "table"
+    },
+    {
+      "name": "pores",
+      "label": "Pores",
+      "type": "table"
+    },
+    {
+      "name": "throats",
+      "label": "Throats",
+      "type": "table"
+    }
+  ],
+  "parameters": [],
+  "inputType": "LabelMap"
+}

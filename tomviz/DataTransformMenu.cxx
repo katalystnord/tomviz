@@ -116,6 +116,8 @@ void DataTransformMenu::buildTransforms()
     materialAnalysis->addAction("Structure Morphometry");
   auto anisotropyAction =
     materialAnalysis->addAction("Degree of Anisotropy");
+  auto microstructureAction =
+    materialAnalysis->addAction("Two-Point Correlation and Chord Lengths");
   auto moleculeAction = materialAnalysis->addAction("Add Molecule");
 
   // === Metrics & Spectral submenu ===
@@ -268,6 +270,10 @@ void DataTransformMenu::buildTransforms()
     readInPythonScript("PoreSizeDistribution"),
     readInJSONDescription("PoreSizeDistribution"));
   new AddPythonTransformReaction(
+    microstructureAction, "Two-Point Correlation and Chord Lengths",
+    readInPythonScript("MicrostructureStatistics"),
+    readInJSONDescription("MicrostructureStatistics"));
+  new AddPythonTransformReaction(
     localThicknessAction, "Local Thickness",
     readInPythonScript("LocalThickness"),
     readInJSONDescription("LocalThickness"));
@@ -342,6 +348,8 @@ void DataTransformMenu::buildSegmentation()
     labelAnalysis->addAction("Label Object Shape");
   auto labelObjectPrincipalAxesAction =
     labelAnalysis->addAction("Label Object Principal Axes");
+  auto particleContactsAction = labelAnalysis->addAction("Particle Contacts");
+  auto poreNetworkAction = labelAnalysis->addAction("Pore Network");
   auto distanceFromAxisAction =
     labelAnalysis->addAction("Label Object Distance From Principal Axis");
 
@@ -427,6 +435,12 @@ void DataTransformMenu::buildSegmentation()
     distanceFromAxisAction, "Label Object Distance From Principal Axis",
     readInPythonScript("LabelObjectDistanceFromPrincipalAxis"),
     readInJSONDescription("LabelObjectDistanceFromPrincipalAxis"));
+  new AddPythonTransformReaction(poreNetworkAction, "Pore Network",
+                                 readInPythonScript("PoreNetwork"),
+                                 readInJSONDescription("PoreNetwork"));
+  new AddPythonTransformReaction(particleContactsAction, "Particle Contacts",
+                                 readInPythonScript("ParticleContacts"),
+                                 readInJSONDescription("ParticleContacts"));
 
   new AddPythonTransformReaction(segmentParticlesAction, "Segment Particles",
                                  readInPythonScript("SegmentParticles"),
