@@ -293,6 +293,7 @@ void DataTransformMenu::buildSegmentation()
     labelAnalysis->addAction("Label Object Attributes");
   auto labelObjectPrincipalAxesAction =
     labelAnalysis->addAction("Label Object Principal Axes");
+  auto poreNetworkAction = labelAnalysis->addAction("Pore Network");
   auto distanceFromAxisAction =
     labelAnalysis->addAction("Label Object Distance From Principal Axis");
 
@@ -354,6 +355,9 @@ void DataTransformMenu::buildSegmentation()
     distanceFromAxisAction, "Label Object Distance From Principal Axis",
     readInPythonScript("LabelObjectDistanceFromPrincipalAxis"),
     readInJSONDescription("LabelObjectDistanceFromPrincipalAxis"));
+  new AddPythonTransformReaction(poreNetworkAction, "Pore Network",
+                                 readInPythonScript("PoreNetwork"),
+                                 readInJSONDescription("PoreNetwork"));
 
   new AddPythonTransformReaction(segmentParticlesAction, "Segment Particles",
                                  readInPythonScript("SegmentParticles"),
