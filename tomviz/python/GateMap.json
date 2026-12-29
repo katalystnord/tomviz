@@ -1,0 +1,59 @@
+{
+  "name": "GateMap",
+  "label": "Gate Map (C-Scan)",
+  "description": "Make a map of an ultrasonic scan: at each position, the size and the depth of the echo in a range of depths (a gate). The depth is where the echo begins, at half its height. With the gate on the back wall, the depth map is a thickness map. The result is an image one slice thick with two arrays, Amplitude and Depth; add a Slice from the Visualization menu to see it.",
+  "externalCompatible": false,
+  "parameters": [
+    {
+      "name": "first_slice",
+      "label": "First Slice",
+      "type": "int",
+      "default": 0,
+      "description": "The first slice (along Z) of the gate.",
+      "minimum": 0
+    },
+    {
+      "name": "last_slice",
+      "label": "Last Slice",
+      "type": "int",
+      "default": 0,
+      "description": "The last slice (along Z) of the gate. 0 is the last slice of the scan.",
+      "minimum": 0
+    },
+    {
+      "name": "echo",
+      "label": "Depth Of",
+      "type": "enumeration",
+      "default": 0,
+      "description": "Which echo in the gate the depth is of.",
+      "options": [
+        {
+          "Strongest Echo": "strongest"
+        },
+        {
+          "First Echo Above Threshold": "first"
+        }
+      ]
+    },
+    {
+      "name": "threshold",
+      "label": "Threshold",
+      "type": "double",
+      "default": 0.0,
+      "description": "Echoes below this are left out: both maps are 0 there. In the units of the data.",
+      "minimum": 0.0,
+      "precision": 4
+    },
+    {
+      "name": "zero_slice",
+      "label": "Surface Slice",
+      "type": "double",
+      "default": 0.0,
+      "description": "The slice of the part's surface, where the depth is 0. Level Surface reports it under View > Messages.",
+      "minimum": 0.0,
+      "precision": 2
+    }
+  ],
+  "inputType": "ImageData",
+  "outputType": "ImageData"
+}

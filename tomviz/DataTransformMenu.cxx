@@ -120,6 +120,21 @@ void DataTransformMenu::buildTransforms()
     materialAnalysis->addAction("Two-Point Correlation and Chord Lengths");
   auto moleculeAction = materialAnalysis->addAction("Add Molecule");
 
+  // === Ultrasound submenu ===
+  QMenu* ultrasound = menu->addMenu("Ultrasound");
+  auto levelSurfaceAction =
+    ultrasound->addAction("Level Surface");
+  auto matchPassesAction =
+    ultrasound->addAction("Match Passes");
+  auto gateMapAction =
+    ultrasound->addAction("Gate Map (C-Scan)");
+  auto depthGainAction =
+    ultrasound->addAction("Depth Gain");
+  auto removeCommonEchoesAction =
+    ultrasound->addAction("Remove Common Echoes");
+  auto lostContactMaskAction =
+    ultrasound->addAction("Lost Contact Mask");
+
   // === Metrics & Spectral submenu ===
   QMenu* metrics = menu->addMenu("Metrics && Spectral");
   auto psdAction = metrics->addAction("Power Spectrum Density");
@@ -285,6 +300,31 @@ void DataTransformMenu::buildTransforms()
     anisotropyAction, "Degree of Anisotropy",
     readInPythonScript("DegreeOfAnisotropy"),
     readInJSONDescription("DegreeOfAnisotropy"));
+
+  new AddPythonTransformReaction(
+    levelSurfaceAction, "Level Surface",
+    readInPythonScript("LevelSurface"),
+    readInJSONDescription("LevelSurface"));
+  new AddPythonTransformReaction(
+    matchPassesAction, "Match Passes",
+    readInPythonScript("MatchPasses"),
+    readInJSONDescription("MatchPasses"));
+  new AddPythonTransformReaction(
+    gateMapAction, "Gate Map (C-Scan)",
+    readInPythonScript("GateMap"),
+    readInJSONDescription("GateMap"));
+  new AddPythonTransformReaction(
+    depthGainAction, "Depth Gain",
+    readInPythonScript("DepthGain"),
+    readInJSONDescription("DepthGain"));
+  new AddPythonTransformReaction(
+    removeCommonEchoesAction, "Remove Common Echoes",
+    readInPythonScript("RemoveCommonEchoes"),
+    readInJSONDescription("RemoveCommonEchoes"));
+  new AddPythonTransformReaction(
+    lostContactMaskAction, "Lost Contact Mask",
+    readInPythonScript("LostContactMask"),
+    readInJSONDescription("LostContactMask"));
 
   new AddPythonTransformReaction(
     psdAction, "Power Spectrum Density",

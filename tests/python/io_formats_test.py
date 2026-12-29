@@ -1721,3 +1721,56 @@ def test_vgi_refuses_what_it_cannot_read(
     path = _vgi_file(tmp_path, volume, datatype='complex')
     assert VgiReader().read(path).GetNumberOfPoints() == 0
     assert 'does not read' in capsys.readouterr().out
+# NDE Open File Format, ultrasonic scans (.nde)
+# ---------------------------------------------------------------------------
+
+def _nde_file(path: Path, volume: npt.NDArray[np.int16], angle: float = 0.0,
+              data_class: str = 'AScanAmplitude') -> str:
+    """A .nde file with volume, indexed (U, V, time), as one group."""
+    import json
+
+    import h5py
+
+    name = '/Public/Groups/0/Datasets/0-' + data_class
+    axes = (('UCoordinate', 0.06, 0.001), ('VCoordinate', 0.04, 0.0008),
+            ('Ultrasound', -1e-6, 5e-8))
+    setup = {'groups': [{
+        'datasets': [{
+            'dataClass': data_class, 'path': name,
+            'dimensions': [
+                {'axis': axis, 'offset': offset, 'quantity': quantity,
+                 'resolution': resolution}
+                for (axis, offset, resolution), quantity
+                in zip(axes, volume.shape)]}],
+        'processes': [{'ultrasonicPhasedArray': {
+            'velocity': 2700.0, 'beams': [{'refractedAngle': angle}]}}]}]}
+    with h5py.File(path, 'w') as f:
+        f['Public/Setup'] = json.dumps(setup).encode()
+        f[name] = volume
+    return str(path)
+
+
+def test_nde_reads_straight_beam_scan(tmp_path: Path) -> None:
+    from tomviz.io.formats.nde import NdeReader
+
+    # More positions along U than the reader reads at a time
+    volume = np.arange(40 * 3 * 5, dtype=np.int16).reshape(40, 3, 5)
+    result = NdeReader().read(_nde_file(tmp_path / 'a.nde', volume))
+    np.testing.assert_array_equal(_vtk_get_array(result), volume)
+    # The depth is half the path: 2700 m/s x 50 ns / 2 = 0.0675 mm
+    assert result.GetSpacing() == pytest.approx((1, 0.8, 0.0675))
+    assert result.GetOrigin() == pytest.approx((60, 40, -1.35))
+    assert _units(result) == ['mm', 'mm', 'mm']
+
+
+def test_nde_refuses_what_is_not_a_volume(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from tomviz.io.formats.nde import NdeReader
+
+    volume = np.zeros((2, 3, 4), dtype=np.int16)
+    for name, angle, data_class, message in (
+            ('weld.nde', 60.0, 'AScanAmplitude', 'angled'),
+            ('tfm.nde', 0.0, 'TfmValue', 'no waveforms')):
+        path = _nde_file(tmp_path / name, volume, angle, data_class)
+        assert NdeReader().read(path).GetNumberOfPoints() == 0
+        assert message in capsys.readouterr().out
