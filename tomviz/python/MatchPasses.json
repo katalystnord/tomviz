@@ -1,0 +1,57 @@
+{
+  "name": "MatchPasses",
+  "label": "Match Passes",
+  "description": "Even out the steps in depth and brightness between neighboring passes of the probe in an ultrasonic raster scan. Each pass is a strip of lines along Y. The steps are measured at the seams, on an echo that is there in all of the scan.",
+  "externalCompatible": false,
+  "parameters": [
+    {
+      "name": "first_slice",
+      "label": "First Slice",
+      "type": "int",
+      "default": 0,
+      "description": "The first slice (along Z) of the range that holds the reference echo, such as the front or the back wall.",
+      "minimum": 0
+    },
+    {
+      "name": "last_slice",
+      "label": "Last Slice",
+      "type": "int",
+      "default": 0,
+      "description": "The last slice (along Z) of the range that holds the reference echo, such as the front or the back wall. 0 is the last slice of the scan.",
+      "minimum": 0
+    },
+    {
+      "name": "pass_width",
+      "label": "Lines per Pass",
+      "type": "int",
+      "default": 0,
+      "description": "The number of lines (along Y) in a pass. 0 finds the passes.",
+      "minimum": 0
+    },
+    {
+      "name": "first_width",
+      "label": "Lines in the First Pass",
+      "type": "int",
+      "default": 0,
+      "description": "If the first pass has another number of lines. 0 is the same as the others.",
+      "minimum": 0,
+      "visible_if": "pass_width > 0"
+    },
+    {
+      "name": "match_depth",
+      "label": "Match Depth",
+      "type": "bool",
+      "default": true,
+      "description": "Shift the passes so that the reference echo continues across the seams."
+    },
+    {
+      "name": "match_brightness",
+      "label": "Match Brightness",
+      "type": "bool",
+      "default": true,
+      "description": "Scale the passes so that the reference echo is equally strong on both sides of the seams. Not useful on an echo that is clipped."
+    }
+  ],
+  "inputType": "ImageData",
+  "outputType": "ImageData"
+}

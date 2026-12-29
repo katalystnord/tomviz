@@ -536,6 +536,12 @@ set(exec_sources
 set(python_files
   AddPoissonNoise.py
   BinaryThreshold.py
+  LevelSurface.py
+  MatchPasses.py
+  GateMap.py
+  DepthGain.py
+  RemoveCommonEchoes.py
+  LostContactMask.py
   CircleMask.py
   CombineDatasets.py
   FourierFilter.py
@@ -643,6 +649,12 @@ set(json_files
   AutoTiltAxisShiftAlignment.json
   PyStackRegImageAlignment.json
   BinaryThreshold.json
+  LevelSurface.json
+  MatchPasses.json
+  GateMap.json
+  DepthGain.json
+  RemoveCommonEchoes.json
+  LostContactMask.json
   CircleMask.json
   CombineDatasets.json
   FourierFilter.json
@@ -806,6 +818,7 @@ set(tomviz_python_modules
   operators.py
   internal_utils.py
   itkutils.py
+  ultrasound.py
   utils.py
   web.py
 )

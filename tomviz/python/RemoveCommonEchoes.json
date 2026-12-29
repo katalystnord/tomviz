@@ -1,0 +1,44 @@
+{
+  "name": "RemoveCommonEchoes",
+  "label": "Remove Common Echoes",
+  "description": "Subtract the waveform that all positions of an ultrasonic scan have in common: the tail of the front echo, the back wall and its repeats. What differs from place to place, such as a flaw, stays. Level the surface first. A flaw that fills more than half of the positions compared is removed too.",
+  "externalCompatible": false,
+  "parameters": [
+    {
+      "name": "first_slice",
+      "label": "First Slice",
+      "type": "int",
+      "default": 0,
+      "description": "The first slice (along Z) of the range to subtract in.",
+      "minimum": 0
+    },
+    {
+      "name": "last_slice",
+      "label": "Last Slice",
+      "type": "int",
+      "default": 0,
+      "description": "The last slice (along Z) of the range to subtract in. 0 is the last slice of the scan.",
+      "minimum": 0
+    },
+    {
+      "name": "over",
+      "label": "In Common Over",
+      "type": "enumeration",
+      "default": 0,
+      "description": "The positions compared. Along the scan direction, the differences between the beams of an array are removed too.",
+      "options": [
+        {
+          "Whole Scan": "scan"
+        },
+        {
+          "Each Line Along X": "x"
+        },
+        {
+          "Each Line Along Y": "y"
+        }
+      ]
+    }
+  ],
+  "inputType": "ImageData",
+  "outputType": "ImageData"
+}
