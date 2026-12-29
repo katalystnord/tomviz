@@ -1,0 +1,35 @@
+{
+  "name": "DepthGain",
+  "label": "Depth Gain",
+  "description": "Amplify an ultrasonic scan more the deeper it is, to make up for the sound the material absorbs, so that equal flaws look equally strong at every depth. Noise is amplified too.",
+  "externalCompatible": false,
+  "parameters": [
+    {
+      "name": "db_per_length",
+      "label": "Gain (dB per Unit of Depth)",
+      "type": "double",
+      "default": 1.0,
+      "description": "In decibels per unit of length of the data, such as dB/mm. If the back wall repeats, it is the drop from one repeat to the next, in dB, divided by the thickness.",
+      "precision": 4
+    },
+    {
+      "name": "first_slice",
+      "label": "Start at Slice",
+      "type": "int",
+      "default": 0,
+      "description": "The gain is 0 dB down to this slice, normally the surface of the part.",
+      "minimum": 0
+    },
+    {
+      "name": "max_db",
+      "label": "Highest Gain (dB)",
+      "type": "double",
+      "default": 40.0,
+      "description": "The gain does not rise above this.",
+      "minimum": 0.0,
+      "precision": 2
+    }
+  ],
+  "inputType": "ImageData",
+  "outputType": "ImageData"
+}

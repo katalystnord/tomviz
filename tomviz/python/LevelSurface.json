@@ -1,0 +1,43 @@
+{
+  "name": "LevelSurface",
+  "label": "Level Surface",
+  "description": "Line up every waveform of an ultrasonic scan on its front echo, so that the part's surface is flat and depths can be compared. For scans where the distance from the probe to the part varies. Waveforms move by whole slices; no values are interpolated. The slice the surface is now at is reported under View > Messages.",
+  "externalCompatible": false,
+  "parameters": [
+    {
+      "name": "first_slice",
+      "label": "First Slice",
+      "type": "int",
+      "default": 0,
+      "description": "The first slice (along Z) of the range that holds the front echo, and no other strong echo, at every position.",
+      "minimum": 0
+    },
+    {
+      "name": "last_slice",
+      "label": "Last Slice",
+      "type": "int",
+      "default": 0,
+      "description": "The last slice (along Z) of the range that holds the front echo, and no other strong echo, at every position. 0 is the last slice of the scan.",
+      "minimum": 0
+    },
+    {
+      "name": "min_fraction",
+      "label": "Weakest Echo",
+      "type": "double",
+      "default": 0.2,
+      "description": "An echo below this fraction of the scan's median one is taken as lost contact.",
+      "minimum": 0.0,
+      "maximum": 1.0,
+      "precision": 3
+    },
+    {
+      "name": "blank",
+      "label": "Blank Where Not Found",
+      "type": "bool",
+      "default": false,
+      "description": "Set the waveforms to 0 where the front echo was not found. Otherwise they move with their nearest neighbors."
+    }
+  ],
+  "inputType": "ImageData",
+  "outputType": "ImageData"
+}
