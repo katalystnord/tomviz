@@ -17,7 +17,7 @@
       "label": "Last Slice",
       "type": "int",
       "default": 0,
-      "description": "The last slice (along Z) of the gate. 0 is the last slice of the scan.",
+      "description": "The last slice (along Z) of the gate. 0 is the last slice of the scan. An echo that the gate cuts off gets the wrong size and depth.",
       "minimum": 0
     },
     {
@@ -52,6 +52,21 @@
       "description": "The slice of the part's surface, where the depth is 0. Level Surface reports it under View > Messages.",
       "minimum": 0.0,
       "precision": 2
+    },
+    {
+      "name": "show",
+      "label": "Show",
+      "type": "enumeration",
+      "default": 0,
+      "description": "Which of the two maps is shown. Both are always made.",
+      "options": [
+        {
+          "Amplitude": "Amplitude"
+        },
+        {
+          "Depth": "Depth"
+        }
+      ]
     }
   ],
   "inputType": "ImageData",

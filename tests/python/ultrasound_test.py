@@ -78,6 +78,17 @@ def test_match_passes() -> None:
     assert np.abs(np.diff(slope)).max() <= 1
 
 
+def test_match_passes_keeps_what_the_probe_repeats() -> None:
+    # The probe reads brighter and deeper toward one end, in every pass
+    line = np.arange(NY) % 12
+    scan = plate(line[None] // 3)
+    scan *= (1 + 0.02 * line)[None, :, None]
+    scan[:, 36:] *= 0.8  # only the last pass is really weaker
+    _, _, shifts, gains = us.match_passes(scan, FRONT_GATE, width=12)
+    assert np.abs(np.diff(shifts)).max() <= 1
+    np.testing.assert_allclose(gains / gains[0], [1, 1, 1, 1.25], rtol=0.03)
+
+
 def test_no_passes_in_an_even_scan() -> None:
     rng = np.random.default_rng(0)
     scan = plate() * rng.normal(1, 0.02, (NX, NY, 1)).astype(np.float32)
@@ -101,6 +112,15 @@ def test_gate_map(signed: bool) -> None:
     assert not size.any() and not depth.any()
     first = us.gate_map(scan, slice(10, 170), 'first', 20)[1]
     assert np.abs(first - surface).max() < 1
+
+
+def test_cut_off() -> None:
+    # The gate ends on the way up to the back wall; under the flaw there is
+    # no back wall to cut off
+    cut = us.cut_off(plate(), slice(60, BACK - 3), 10)
+    assert cut[0, 0] and not cut[PATCH].any()
+    assert not us.cut_off(plate(), slice(60, BACK + 5), 10).any()
+    assert not us.cut_off(plate(), slice(60, NZ), 10).any()
 
 
 def test_depth_gain() -> None:
@@ -145,7 +165,8 @@ def test_refuses_bad_input() -> None:
 
 @pytest.mark.parametrize('name, arguments', [
     ('LevelSurface', {}), ('MatchPasses', {'pass_width': 12}),
-    ('GateMap', {'echo': 'first', 'threshold': 5.0}), ('DepthGain', {}),
+    ('GateMap', {'echo': 'first', 'threshold': 5.0, 'show': 'Depth'}),
+    ('DepthGain', {}),
     ('RemoveCommonEchoes', {'over': 'x'}), ('LostContactMask', {})])
 def test_operators(name: str, arguments: dict) -> None:
     scan = np.asfortranarray(plate())
@@ -160,6 +181,7 @@ def test_operators(name: str, arguments: dict) -> None:
     if name == 'GateMap':
         assert dataset.scalars_names == ['Amplitude', 'Depth']
         assert dataset.active_scalars.shape == (NX, NY, 1)
+        assert dataset.active_name == arguments['show']
     else:
         assert dataset.active_scalars.shape == scan.shape
     if name == 'LostContactMask':

@@ -1,7 +1,7 @@
 {
   "name": "MatchPasses",
   "label": "Match Passes",
-  "description": "Even out the steps in depth and brightness between neighboring passes of the probe in an ultrasonic raster scan. Each pass is a strip of lines along Y. The steps are measured at the seams, on an echo that is there in all of the scan.",
+  "description": "Even out the steps in depth and brightness between neighboring passes of the probe in an ultrasonic raster scan. Each pass is a strip of lines along Y. The steps are measured on an echo that is there in all of the scan. What the probe repeats in every pass, such as a brighter end, is not a step and stays.",
   "externalCompatible": false,
   "parameters": [
     {
@@ -42,14 +42,14 @@
       "label": "Match Depth",
       "type": "bool",
       "default": true,
-      "description": "Shift the passes so that the reference echo continues across the seams."
+      "description": "Shift the passes so that the reference echo is equally deep in all of them."
     },
     {
       "name": "match_brightness",
       "label": "Match Brightness",
       "type": "bool",
       "default": true,
-      "description": "Scale the passes so that the reference echo is equally strong on both sides of the seams. Not useful on an echo that is clipped."
+      "description": "Scale the passes so that the reference echo is equally strong in all of them. Not useful on an echo that is clipped."
     }
   ],
   "inputType": "ImageData",

@@ -174,14 +174,43 @@ def find_passes(surface: np.ndarray, peaks: np.ndarray,
     return seams
 
 
+def _pass_steps(values: np.ndarray, found: np.ndarray,
+                edges: list[int]) -> np.ndarray:
+    """How much each pass after the first lies above the one before it.
+
+    The step at a seam is not enough: a probe reads a little differently
+    from one end to the other, the same in every pass, so each seam jumps
+    back by that change. Added up, those jumps would grow from pass to
+    pass. The part of the change within the passes that the seams undo is
+    therefore the probe's; a change that goes on across them is the
+    part's own slope."""
+    def change(before: slice, after: slice) -> float:
+        both = found[:, before].all(axis=1) & found[:, after].all(axis=1)
+        if not both.any():
+            return np.nan
+        return float(np.median(values[both, after].mean(axis=1) -
+                               values[both, before].mean(axis=1)))
+
+    # The first and the last 3 lines of each pass
+    ends = [(slice(first, min(first + 3, last)), slice(max(last - 3, first),
+                                                       last))
+            for first, last in zip(edges, edges[1:])]
+    steps = np.array([change(left[1], right[0])
+                      for left, right in zip(ends, ends[1:])])
+    within = np.array([change(*end) for end in ends])
+    if np.isfinite(steps).any() and np.isfinite(within).any():
+        probe = float(np.nanmedian(within))
+        steps += np.clip(-np.nanmedian(steps), min(probe, 0), max(probe, 0))
+    return np.nan_to_num(steps)
+
+
 def match_passes(a: np.ndarray, gate: slice, width: int = 0,
                  first_width: int = 0, match_depth: bool = True,
                  match_brightness: bool = True
                  ) -> tuple[np.ndarray, list[int], np.ndarray, np.ndarray]:
     """Even out the steps between neighboring passes of the probe, each a
     strip of lines along y, measured on the echo in the gate, which must be
-    there in all of the scan. The steps are measured at the seams, on 3
-    lines to either side, so slopes within the passes stay. Returns the
+    there in all of the scan. Slopes within the passes stay. Returns the
     scan, the first line of each later pass, and each pass's shift (slices)
     and gain. width 0 finds the passes."""
     size = envelope(a)
@@ -193,24 +222,16 @@ def match_passes(a: np.ndarray, gate: slice, width: int = 0,
     else:
         seams = find_passes(surface, peaks, found)
     log = np.log(np.where(found, peaks, 1))
-    depths, brightness = [0.0], [0.0]
     edges = [0, *seams, n]
-    for before, seam, after in zip(edges, seams, edges[2:]):
-        left = slice(max(before, seam - 3), seam)
-        right = slice(seam, min(after, seam + 3))
-        both = found[:, left].all(axis=1) & found[:, right].all(axis=1)
-        for values, total in ((surface, depths), (log, brightness)):
-            step = 0.0
-            if both.any():
-                step = float(np.median(values[both, right].mean(axis=1) -
-                                       values[both, left].mean(axis=1)))
-            total.append(total[-1] + step)
+    depths, brightness = (
+        np.cumsum([0.0, *_pass_steps(values, found, edges)])
+        for values in (surface, log))
     shifts = np.zeros(len(depths), int)
     gains = np.ones(len(depths), np.float32)
     if match_depth:
         shifts = (np.rint(np.median(depths)) - np.rint(depths)).astype(int)
     if match_brightness:
-        gains = np.exp(np.median(brightness) - np.array(brightness)
+        gains = np.exp(np.median(brightness) - brightness
                        ).astype(np.float32)
     lines = np.repeat(np.arange(len(depths)), np.diff(edges))
     out = shift_waveforms(a, np.broadcast_to(shifts[lines], a.shape[:2]))
@@ -266,6 +287,19 @@ def gate_map(a: np.ndarray, gate: slice, echo: str = 'strongest',
     peaks[none] = 0
     depth[none] = 0
     return peaks, depth
+
+
+def cut_off(a: np.ndarray, gate: slice, threshold: float = 0.0
+            ) -> np.ndarray:
+    """The positions, (x, y), whose strongest echo in the gate is still
+    clearly growing, by a tenth or more, where the gate ends: its real peak
+    is deeper."""
+    if gate.stop >= a.shape[2]:
+        return np.zeros(a.shape[:2], bool)
+    size = envelope(a)
+    peaks, last = _peaks(size, gate), size[:, :, gate.stop - 1]
+    return ((last >= peaks) & (size[:, :, gate.stop] >= 1.1 * last) &
+            (peaks >= threshold) & (peaks > 0))
 
 
 def depth_gain(a: np.ndarray, db_per_length: float, first: int = 0,
