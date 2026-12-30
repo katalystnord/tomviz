@@ -1,0 +1,81 @@
+{
+  "name": "CorrectDepthScale",
+  "label": "Correct Depth Scale",
+  "description": "Correct the depth of a scan whose sample bends light differently from what the lens is made for, such as a sample in water under an oil lens. The microscope states how far the lens moved; the focus moves less or more than that, so the scan comes out stretched or squeezed. The factor (Loginov et al., Optica 11, 553, 2024) changes a little with the depth. The voxel size must be in micrometers.",
+  "externalCompatible": false,
+  "apply_to_each_array": false,
+  "parameters": [
+    {
+      "name": "na",
+      "label": "Numerical Aperture",
+      "type": "double",
+      "default": 1.4,
+      "description": "Of the lens; it is written on it after the magnification, such as 63x/1.4.",
+      "minimum": 0.01,
+      "maximum": 1.7,
+      "precision": 3
+    },
+    {
+      "name": "lens_index",
+      "label": "Refractive Index at the Lens",
+      "type": "double",
+      "default": 1.518,
+      "description": "Of what is between the lens and the cover glass: 1 for air, 1.33 for water, 1.47 for glycerol, 1.518 for oil.",
+      "minimum": 1.0,
+      "maximum": 2.0,
+      "precision": 4
+    },
+    {
+      "name": "sample_index",
+      "label": "Refractive Index of the Sample",
+      "type": "double",
+      "default": 1.33,
+      "description": "1.33 for water, about 1.38 for living cells, 1.45 to 1.52 for mounting media, 1.49 for acrylic, 1.59 for polystyrene.",
+      "minimum": 1.0,
+      "maximum": 3.0,
+      "precision": 4
+    },
+    {
+      "name": "wavelength",
+      "label": "Wavelength (nm)",
+      "type": "double",
+      "default": 520.0,
+      "description": "Of the light the sample gives.",
+      "minimum": 100.0,
+      "maximum": 5000.0,
+      "precision": 1
+    },
+    {
+      "name": "glass_slice",
+      "label": "Slice at the Cover Glass",
+      "type": "double",
+      "default": 0.0,
+      "description": "Where the sample begins; depths are from here.",
+      "precision": 1
+    },
+    {
+      "name": "deeper",
+      "label": "Deeper into the Sample",
+      "type": "enumeration",
+      "default": 0,
+      "description": "Which way the scan goes.",
+      "options": [
+        {
+          "Later Slices": "later"
+        },
+        {
+          "Earlier Slices": "earlier"
+        }
+      ]
+    },
+    {
+      "name": "resample",
+      "label": "Follow the Depth",
+      "type": "bool",
+      "default": false,
+      "description": "Off: only the voxel size changes, by the mean factor of the scan. On: the slices are also moved by the factor at their own depth, which interpolates between them."
+    }
+  ],
+  "inputType": "ImageData",
+  "outputType": "ImageData"
+}

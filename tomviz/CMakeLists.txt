@@ -539,6 +539,9 @@ set(python_files
   AdaptiveThreshold.py
   HysteresisThreshold.py
   LevelSurface.py
+  CorrectFading.py
+  CorrectDepthScale.py
+  SharpenConfocal.py
   MatchPasses.py
   GateMap.py
   DepthGain.py
@@ -676,6 +679,9 @@ set(json_files
   AdaptiveThreshold.json
   HysteresisThreshold.json
   LevelSurface.json
+  CorrectFading.json
+  CorrectDepthScale.json
+  SharpenConfocal.json
   MatchPasses.json
   GateMap.json
   DepthGain.json
@@ -865,6 +871,7 @@ set(tomviz_python_modules
   internal_utils.py
   itkutils.py
   ultrasound.py
+  confocal.py
   utils.py
   web.py
 )

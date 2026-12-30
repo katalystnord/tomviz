@@ -116,6 +116,8 @@ private:
   int TotalColors;
   unsigned int ImageFormat;
   vtkOMETiffReaderInternal *InternalImage;
+  // The channel ReadVolume reads
+  unsigned int CurrentChannel = 0;
   int OutputExtent[6];
   vtkIdType OutputIncrements[3];
   unsigned int OrientationType;

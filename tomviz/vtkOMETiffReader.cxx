@@ -7,18 +7,24 @@
 #include "vtkErrorCode.h"
 #include "vtkFieldData.h"
 #include "vtkImageData.h"
+#include "vtkNew.h"
 #include "vtkObjectFactory.h"
 #include "vtkPointData.h"
 #include "vtkSmartPointer.h"
 #include "vtkStringArray.h"
+#include "vtkUnsignedCharArray.h"
 
 #include "vtksys/SystemTools.hxx"
 #include "vtk_pugixml.h"
 
 #include <sys/stat.h>
-#include <iostream>
-#include <string>
 #include <algorithm>
+#include <array>
+#include <iostream>
+#include <limits>
+#include <set>
+#include <string>
+#include <vector>
 
 extern "C" {
 #include "vtk_tiff.h"
@@ -182,6 +188,17 @@ public:
   double OmePhysicalPixelSize[3];
   std::string OmePhysicalPixelUnits[3];
   bool OmeBigEndian;
+  // The colors, in the order of the file
+  struct Channel
+  {
+    std::string Name;
+    std::array<unsigned char, 3> Color;
+  };
+  std::vector<Channel> Channels;
+  // The page each slice of each color is on, [channel][z]
+  std::vector<std::vector<unsigned int>> Pages;
+  bool ReadChannels(const pugi::xml_node& pixels);
+  bool FindPages(const pugi::xml_node& pixels);
   static void ErrorHandler(const char* module, const char* fmt, va_list ap);
 };
 
@@ -260,6 +277,8 @@ void vtkOMETiffReader::vtkOMETiffReaderInternal::Clean()
   this->OmeSizeT = 0;
   this->OmeSizeC = 0;
   this->OmeDimOrder = "";
+  this->Channels.clear();
+  this->Pages.clear();
   this->OmePhysicalPixelSize[0] = this->OmePhysicalPixelSize[1] =
     this->OmePhysicalPixelSize[2] = 1;
   this->OmePhysicalPixelUnits[0] = this->OmePhysicalPixelUnits[1] =
@@ -372,30 +391,33 @@ bool vtkOMETiffReader::vtkOMETiffReaderInternal::Initialize()
       this->OmeSizeT = pixelNode.attribute("SizeT").as_int();
       if (pixelNode.attribute("PhysicalSizeX")) {
         this->OmePhysicalPixelSize[0] =
-          pixelNode.attribute("PhysicalPixelSizeX").as_float();
+          pixelNode.attribute("PhysicalSizeX").as_double();
       }
       if (pixelNode.attribute("PhysicalSizeY")) {
         this->OmePhysicalPixelSize[1] =
-          pixelNode.attribute("PhysicalPixelSizeY").as_float();
+          pixelNode.attribute("PhysicalSizeY").as_double();
       }
       if (pixelNode.attribute("PhysicalSizeZ")) {
         this->OmePhysicalPixelSize[2] =
-          pixelNode.attribute("PhysicalPixelSizeZ").as_float();
+          pixelNode.attribute("PhysicalSizeZ").as_double();
       }
       if (pixelNode.attribute("PhysicalSizeXUnit")) {
         this->OmePhysicalPixelUnits[0] =
-          pixelNode.attribute("PhysicalPixelSizeXUnit").as_string();
+          pixelNode.attribute("PhysicalSizeXUnit").as_string();
       }
       if (pixelNode.attribute("PhysicalSizeYUnit")) {
         this->OmePhysicalPixelUnits[1] =
-          pixelNode.attribute("PhysicalPixelSizeYUnit").as_string();
+          pixelNode.attribute("PhysicalSizeYUnit").as_string();
       }
       if (pixelNode.attribute("PhysicalSizeZUnit")) {
         this->OmePhysicalPixelUnits[2] =
-          pixelNode.attribute("PhysicalPixelSizeZUnit").as_string();
+          pixelNode.attribute("PhysicalSizeZUnit").as_string();
       }
       this->OmeDimOrder = pixelNode.attribute("DimensionOrder").as_string();
       this->OmeBigEndian = pixelNode.attribute("BigEndian").as_bool();
+      if (!this->ReadChannels(pixelNode) || !this->FindPages(pixelNode)) {
+        return false;
+      }
     }
 
     // TIFFTAG_ORIENTATION tag from the image data and use it if available.
@@ -442,6 +464,134 @@ bool vtkOMETiffReader::vtkOMETiffReaderInternal::Initialize()
     }
   }
 
+  return true;
+}
+
+//-------------------------------------------------------------------------
+// The names and colors of the channels, made up where the file has none. A
+// channel can be several samples of one pixel (RGB); it is one array then.
+bool vtkOMETiffReader::vtkOMETiffReaderInternal::ReadChannels(
+  const pugi::xml_node& pixels)
+{
+  static const std::array<unsigned char, 3> defaults[] = {
+    { 0, 114, 255 }, { 0, 255, 0 },   { 255, 0, 0 },
+    { 255, 0, 255 }, { 255, 255, 0 }, { 0, 255, 255 }
+  };
+  std::set<std::string> names;
+  auto add = [&](const pugi::xml_node& node) {
+    const size_t index = this->Channels.size();
+    const std::string fallback = "Channel " + std::to_string(index + 1);
+    std::string name = node.attribute("Name").as_string();
+    if (name.empty()) {
+      name = node.attribute("Fluor").as_string(fallback.c_str());
+    }
+    if (names.count(name)) {
+      name += " (" + std::to_string(index + 1) + ")";
+    }
+    names.insert(name);
+    std::array<unsigned char, 3> color = defaults[index % 6];
+    // A signed integer that holds RGBA. White, which the format has as the
+    // default, does not tell colors apart.
+    const auto rgba =
+      static_cast<unsigned int>(node.attribute("Color").as_int(-1));
+    if (rgba >> 8 != 0xffffff && rgba >> 8 != 0) {
+      color = { static_cast<unsigned char>(rgba >> 24),
+                static_cast<unsigned char>(rgba >> 16),
+                static_cast<unsigned char>(rgba >> 8) };
+    }
+    this->Channels.push_back({ name, color });
+  };
+
+  unsigned int samples = 0;
+  for (const auto& node : pixels.children("Channel")) {
+    samples += std::max(1, node.attribute("SamplesPerPixel").as_int(1));
+    add(node);
+  }
+  // Files may leave out the channels
+  for (; samples < this->OmeSizeC; ++samples) {
+    add(pugi::xml_node());
+  }
+  return !this->Channels.empty();
+}
+
+//-------------------------------------------------------------------------
+// Which page holds which slice of which channel, at the first time point.
+// TiffData elements say so; what they leave out follows DimensionOrder.
+bool vtkOMETiffReader::vtkOMETiffReaderInternal::FindPages(
+  const pugi::xml_node& pixels)
+{
+  const unsigned int sizeC = static_cast<unsigned int>(this->Channels.size());
+  const unsigned int sizeZ = this->OmeSizeZ;
+  const unsigned int sizeT = std::max(1u, this->OmeSizeT);
+  const std::string order =
+    this->OmeDimOrder.size() == 5 ? this->OmeDimOrder.substr(2) : "ZCT";
+  auto sizeOf = [&](char axis) {
+    return axis == 'Z' ? sizeZ : axis == 'C' ? sizeC : sizeT;
+  };
+  const unsigned int planes = sizeZ * sizeC * sizeT;
+  const unsigned int missing = std::numeric_limits<unsigned int>::max();
+  this->Pages.assign(sizeC, std::vector<unsigned int>(sizeZ, missing));
+
+  auto place = [&](unsigned int plane, unsigned int page) {
+    unsigned int z = 0, c = 0, t = 0;
+    for (char axis : order) {
+      const unsigned int at = plane % sizeOf(axis);
+      plane /= sizeOf(axis);
+      (axis == 'Z' ? z : axis == 'C' ? c : t) = at;
+    }
+    if (t == 0) {
+      this->Pages[c][z] = page;
+    }
+  };
+
+  // A set can be spread over files, each naming the others; the pages of
+  // this file are those with its own identifier.
+  const std::string self =
+    this->OmeXml.root().child("OME").attribute("UUID").as_string();
+  bool elsewhere = false;
+  auto blocks = pixels.children("TiffData");
+  if (blocks.begin() == blocks.end()) {
+    for (unsigned int i = 0; i < planes; ++i) {
+      place(i, i);
+    }
+  }
+  for (const auto& block : blocks) {
+    const std::string uuid = block.child("UUID").text().as_string();
+    if (!uuid.empty() && !self.empty() && uuid != self) {
+      elsewhere = true;
+      continue;
+    }
+    const unsigned int page = block.attribute("IFD").as_uint(0);
+    // Without a count: one plane if a page is named, all of them if not
+    const unsigned int count = block.attribute("PlaneCount")
+                                 .as_uint(block.attribute("IFD") ? 1 : planes);
+    unsigned int first = 0, stride = 1;
+    for (char axis : order) {
+      const std::string name = std::string("First") + axis;
+      first += stride * block.attribute(name.c_str()).as_uint(0);
+      stride *= sizeOf(axis);
+    }
+    for (unsigned int i = 0; i < count && first + i < planes; ++i) {
+      place(first + i, page + i);
+    }
+  }
+
+  for (const auto& channel : this->Pages) {
+    for (unsigned int page : channel) {
+      if (page >= this->NumberOfPages) {
+        std::cerr << (elsewhere
+                        ? "This OME-TIFF has slices in other files, which "
+                          "Tomviz does not read"
+                        : "This OME-TIFF has fewer images than it states")
+                  << std::endl;
+        return false;
+      }
+    }
+  }
+  if (sizeT > 1) {
+    std::cerr << "This OME-TIFF has " << sizeT
+              << " time points; the first one is read" << std::endl;
+  }
   return true;
 }
 
@@ -618,9 +768,8 @@ void vtkOMETiffReader::Process(OT *outPtr, int outExtent[6], vtkIdType outIncr[3
   // multiple number of pages
   if (this->InternalImage->NumberOfPages > 1)
   {
+    // The file stays open for the next channel
     this->ReadVolume(outPtr);
-    // close the TIFF file
-    this->InternalImage->Clean();
     return;
   }
 
@@ -673,32 +822,61 @@ void vtkOMETiffReader::ExecuteDataWithInformation(vtkDataObject *output,
   data->GetExtent(this->OutputExtent);
   data->GetIncrements(this->OutputIncrements);
 
-  // Call the correct templated function for the input
-  void *outPtr = data->GetScalarPointer();
-
-  switch (data->GetScalarType())
-  {
-    vtkTemplateMacro(this->Process((VTK_TT *)(outPtr),
-                                  this->OutputExtent, this->OutputIncrements));
-    default:
-      vtkErrorMacro("UpdateFromFile: Unknown data type");
-  }
-  data->GetPointData()->GetScalars()->SetName("Tiff Scalars");
+  // Reading closes the file, which forgets these
+  const auto channels = this->InternalImage->Channels;
   vtkSmartPointer<vtkFieldData> fd = data->GetFieldData();
   if (!fd) {
     fd = vtkSmartPointer<vtkFieldData>::New();
     data->SetFieldData(fd);
   }
-  vtkSmartPointer<vtkStringArray> units =
-    vtkSmartPointer<vtkStringArray>::New();
+  vtkNew<vtkStringArray> units;
   units->SetName("units");
   units->SetNumberOfValues(3);
-  units->SetValue(0, this->InternalImage->OmePhysicalPixelUnits[0]);
-  units->SetValue(1, this->InternalImage->OmePhysicalPixelUnits[1]);
-  units->SetValue(2, this->InternalImage->OmePhysicalPixelUnits[2]);
+  for (int i = 0; i < 3; ++i) {
+    units->SetValue(i, this->InternalImage->OmePhysicalPixelUnits[i]);
+  }
   fd->AddArray(units);
-
   data->SetSpacing(this->InternalImage->OmePhysicalPixelSize);
+
+  // One array per channel; the first is the active one
+  data->GetPointData()->GetScalars()->SetName(
+    channels.size() > 1 ? channels[0].Name.c_str() : "Tiff Scalars");
+  for (this->CurrentChannel = 0; this->CurrentChannel < channels.size();
+       ++this->CurrentChannel) {
+    auto* scalars = data->GetPointData()->GetScalars();
+    if (this->CurrentChannel > 0) {
+      auto array = vtkSmartPointer<vtkDataArray>::Take(
+        vtkDataArray::CreateDataArray(data->GetScalarType()));
+      array->SetName(channels[this->CurrentChannel].Name.c_str());
+      array->SetNumberOfComponents(scalars->GetNumberOfComponents());
+      array->SetNumberOfTuples(scalars->GetNumberOfTuples());
+      data->GetPointData()->AddArray(array);
+      scalars = array;
+    }
+    // Call the correct templated function for the input
+    void* outPtr = scalars->GetVoidPointer(0);
+    switch (data->GetScalarType()) {
+      vtkTemplateMacro(this->Process((VTK_TT*)(outPtr), this->OutputExtent,
+                                     this->OutputIncrements));
+      default:
+        vtkErrorMacro("UpdateFromFile: Unknown data type");
+    }
+  }
+  this->InternalImage->Clean();
+
+  if (channels.size() > 1) {
+    vtkNew<vtkStringArray> names;
+    names->SetName("channel_names");
+    vtkNew<vtkUnsignedCharArray> colors;
+    colors->SetName("channel_colors");
+    colors->SetNumberOfComponents(3);
+    for (const auto& channel : channels) {
+      names->InsertNextValue(channel.Name);
+      colors->InsertNextTypedTuple(channel.Color.data());
+    }
+    fd->AddArray(names);
+    fd->AddArray(colors);
+  }
 }
 
 //----------------------------------------------------------------------------
@@ -828,27 +1006,18 @@ void vtkOMETiffReader::ReadVolume(T* buffer)
   int width  = this->InternalImage->OmeSizeX;
   int height = this->InternalImage->OmeSizeY;
   int samplesPerPixel = this->InternalImage->SamplesPerPixel;
-  unsigned int npages = this->InternalImage->OmeSizeZ;
+  const auto& pages = this->InternalImage->Pages[this->CurrentChannel];
 
-  // counter for slices (not every page is a slice)
-  unsigned int slice = 0;
-  for (unsigned int page = 0; page < npages; ++page)
+  for (unsigned int slice = 0; slice < pages.size(); ++slice)
   {
-    this->UpdateProgress(static_cast<double>(page + 1) / npages);
-    if (this->InternalImage->SubFiles > 0)
+    this->UpdateProgress(
+      (this->CurrentChannel + static_cast<double>(slice + 1) / pages.size()) /
+      this->InternalImage->Pages.size());
+    if (!TIFFSetDirectory(this->InternalImage->Image, pages[slice]))
     {
-      long subfiletype = 6;
-      if (TIFFGetField(this->InternalImage->Image, TIFFTAG_SUBFILETYPE,
-                       &subfiletype))
-      {
-        if (subfiletype != 0)
-        {
-          TIFFReadDirectory(this->InternalImage->Image);
-          continue;
-        }
-      }
+      vtkErrorMacro(<< "Cannot find image " << pages[slice] << " of the file");
+      return;
     }
-
     // if we have a Zeiss image meaning that the SamplesPerPixel is 2
     if (samplesPerPixel == 2)
     {
@@ -915,10 +1084,6 @@ void vtkOMETiffReader::ReadVolume(T* buffer)
           return;
       }
     }
-
-    // advance to next slice
-    slice++;
-    TIFFReadDirectory(this->InternalImage->Image);
   }
 }
 

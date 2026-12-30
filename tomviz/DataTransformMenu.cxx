@@ -135,6 +135,12 @@ void DataTransformMenu::buildTransforms()
   auto lostContactMaskAction =
     ultrasound->addAction("Lost Contact Mask");
 
+  // === Confocal submenu ===
+  QMenu* confocal = menu->addMenu("Confocal");
+  auto correctFadingAction = confocal->addAction("Correct Fading");
+  auto correctDepthScaleAction = confocal->addAction("Correct Depth Scale");
+  auto sharpenConfocalAction = confocal->addAction("Sharpen (Deconvolution)");
+
   // === Metrics & Spectral submenu ===
   QMenu* metrics = menu->addMenu("Metrics && Spectral");
   auto psdAction = metrics->addAction("Power Spectrum Density");
@@ -300,6 +306,17 @@ void DataTransformMenu::buildTransforms()
     anisotropyAction, "Degree of Anisotropy",
     readInPythonScript("DegreeOfAnisotropy"),
     readInJSONDescription("DegreeOfAnisotropy"));
+
+  new AddPythonTransformReaction(correctFadingAction, "Correct Fading",
+                                 readInPythonScript("CorrectFading"),
+                                 readInJSONDescription("CorrectFading"));
+  new AddPythonTransformReaction(correctDepthScaleAction, "Correct Depth Scale",
+                                 readInPythonScript("CorrectDepthScale"),
+                                 readInJSONDescription("CorrectDepthScale"));
+  new AddPythonTransformReaction(
+    sharpenConfocalAction, "Sharpen (Deconvolution)",
+    readInPythonScript("SharpenConfocal"),
+    readInJSONDescription("SharpenConfocal"));
 
   new AddPythonTransformReaction(
     levelSurfaceAction, "Level Surface",
