@@ -35,6 +35,9 @@ public:
    */
   const char* GetDescriptiveName() override { return "TIFF"; }
 
+  /** Whether a TIFF describes itself as OME, whatever its name is. */
+  static bool IsOme(const char* fileName);
+
 protected:
   vtkOMETiffReader();
   ~vtkOMETiffReader() override;

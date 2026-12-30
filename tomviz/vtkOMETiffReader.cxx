@@ -15,12 +15,14 @@
 #include "vtkStringArray.h"
 #include "vtkUnsignedCharArray.h"
 
+#include "vtksys/SystemInformation.hxx"
 #include "vtksys/SystemTools.hxx"
 #include "vtk_pugixml.h"
 
 #include <sys/stat.h>
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <iostream>
 #include <limits>
 #include <set>
@@ -35,6 +37,26 @@ namespace tomviz
 {
 
 namespace {
+// Some programs write <OME:Pixels> where others write <Pixels>
+void RemovePrefixes(pugi::xml_node node)
+{
+  for (auto child : node.children()) {
+    const std::string name = child.name();
+    const auto colon = name.find(':');
+    if (colon != std::string::npos) {
+      child.set_name(name.substr(colon + 1).c_str());
+    }
+    RemovePrefixes(child);
+  }
+}
+
+// How many seconds a unit of time is, 0 if it is not known
+double SecondsIn(const std::string& unit)
+{
+  return unit == "s" ? 1 : unit == "ms" ? 1e-3 : unit == "min" ? 60
+         : unit == "h" ? 3600 : 0;
+}
+
 struct FlipTrue {};
 struct FlipFalse {};
 
@@ -199,11 +221,15 @@ public:
   // What is known of the lens: the name of a field data array, and one value
   // or one for each channel
   std::vector<std::pair<std::string, std::vector<double>>> Lens;
-  // The page each slice of each color is on, [channel][z]
+  // The page each slice of each color is on: [array][z], with all the colors
+  // of the first time point first, then those of the next
   std::vector<std::vector<unsigned int>> Pages;
+  // When each time point was, in seconds; empty if the file does not say
+  std::vector<double> Times;
   bool ReadChannels(const pugi::xml_node& pixels);
   void ReadLens(const pugi::xml_node& pixels);
   bool FindPages(const pugi::xml_node& pixels);
+  void ReadTimes(const pugi::xml_node& pixels);
   static void ErrorHandler(const char* module, const char* fmt, va_list ap);
 };
 
@@ -285,6 +311,7 @@ void vtkOMETiffReader::vtkOMETiffReaderInternal::Clean()
   this->Channels.clear();
   this->Lens.clear();
   this->Pages.clear();
+  this->Times.clear();
   this->OmePhysicalPixelSize[0] = this->OmePhysicalPixelSize[1] =
     this->OmePhysicalPixelSize[2] = 1;
   this->OmePhysicalPixelUnits[0] = this->OmePhysicalPixelUnits[1] =
@@ -383,6 +410,7 @@ bool vtkOMETiffReader::vtkOMETiffReaderInternal::Initialize()
 
     if (this->OmeXml)
     {
+      RemovePrefixes(this->OmeXml.root());
       pugi::xml_node rootNode = this->OmeXml.root().child("OME");
       if (strcmp(rootNode.name(), "OME")) {
         std::cerr << "XML comment is not OME-XML" << std::endl;
@@ -425,6 +453,7 @@ bool vtkOMETiffReader::vtkOMETiffReaderInternal::Initialize()
       if (!this->ReadChannels(pixelNode) || !this->FindPages(pixelNode)) {
         return false;
       }
+      this->ReadTimes(pixelNode);
     }
 
     // TIFFTAG_ORIENTATION tag from the image data and use it if available.
@@ -564,7 +593,7 @@ bool vtkOMETiffReader::vtkOMETiffReaderInternal::ReadChannels(
 }
 
 //-------------------------------------------------------------------------
-// Which page holds which slice of which channel, at the first time point.
+// Which page holds which slice of which channel at which time point.
 // TiffData elements say so; what they leave out follows DimensionOrder.
 bool vtkOMETiffReader::vtkOMETiffReaderInternal::FindPages(
   const pugi::xml_node& pixels)
@@ -579,7 +608,8 @@ bool vtkOMETiffReader::vtkOMETiffReaderInternal::FindPages(
   };
   const unsigned int planes = sizeZ * sizeC * sizeT;
   const unsigned int missing = std::numeric_limits<unsigned int>::max();
-  this->Pages.assign(sizeC, std::vector<unsigned int>(sizeZ, missing));
+  this->Pages.assign(static_cast<size_t>(sizeC) * sizeT,
+                     std::vector<unsigned int>(sizeZ, missing));
 
   auto place = [&](unsigned int plane, unsigned int page) {
     unsigned int z = 0, c = 0, t = 0;
@@ -588,9 +618,7 @@ bool vtkOMETiffReader::vtkOMETiffReaderInternal::FindPages(
       plane /= sizeOf(axis);
       (axis == 'Z' ? z : axis == 'C' ? c : t) = at;
     }
-    if (t == 0) {
-      this->Pages[c][z] = page;
-    }
+    this->Pages[static_cast<size_t>(t) * sizeC + c][z] = page;
   };
 
   // A set can be spread over files, each naming the others; the pages of
@@ -625,23 +653,81 @@ bool vtkOMETiffReader::vtkOMETiffReaderInternal::FindPages(
     }
   }
 
-  for (const auto& channel : this->Pages) {
-    for (unsigned int page : channel) {
-      if (page >= this->NumberOfPages) {
-        std::cerr << (elsewhere
-                        ? "This OME-TIFF has slices in other files, which "
-                          "Tomviz does not read"
-                        : "This OME-TIFF has fewer images than it states")
-                  << std::endl;
-        return false;
-      }
+  // As many time points as fit in the memory that is free
+  const std::string type = pixels.attribute("Type").as_string();
+  const double voxel = type.find('8') != std::string::npos      ? 1
+                       : type.find("16") != std::string::npos   ? 2
+                       : type.find("double") != std::string::npos ? 8
+                                                                  : 4;
+  const double needed = voxel * this->OmeSizeX * this->OmeSizeY * sizeZ * sizeC;
+  vtksys::SystemInformation system;
+  system.RunMemoryCheck();
+  const double room =
+    0.8 * 1048576 * static_cast<double>(system.GetAvailablePhysicalMemory());
+  if (sizeT > 1 && room > 0 && needed * sizeT > room) {
+    const size_t fit = std::max(1.0, std::floor(room / needed));
+    std::cerr << "There is memory for " << fit << " of the " << sizeT
+              << " time points of this OME-TIFF; these are read" << std::endl;
+    this->Pages.resize(fit * sizeC);
+  }
+
+  // A scan that was stopped early lacks its last time points
+  size_t whole = 0;
+  for (; whole < this->Pages.size(); ++whole) {
+    const auto& slices = this->Pages[whole];
+    if (std::any_of(slices.begin(), slices.end(), [this](unsigned int page) {
+          return page >= this->NumberOfPages;
+        })) {
+      break;
     }
   }
-  if (sizeT > 1) {
-    std::cerr << "This OME-TIFF has " << sizeT
-              << " time points; the first one is read" << std::endl;
+  whole -= whole % sizeC;
+  if (whole < this->Pages.size()) {
+    std::cerr << (elsewhere ? "This OME-TIFF has slices in other files, which "
+                              "Tomviz does not read"
+                            : "This OME-TIFF has fewer images than it states");
+    if (whole > 0) {
+      std::cerr << "; " << whole / sizeC << " of " << sizeT
+                << " time points are read";
+    }
+    std::cerr << std::endl;
+    this->Pages.resize(whole);
   }
-  return true;
+  return whole > 0;
+}
+
+// From the time of the first plane of each time point, or else from the time
+// between them.
+void vtkOMETiffReader::vtkOMETiffReaderInternal::ReadTimes(
+  const pugi::xml_node& pixels)
+{
+  const size_t count = this->Pages.size() / this->Channels.size();
+  std::vector<double> times(count, std::numeric_limits<double>::quiet_NaN());
+  for (const auto& plane : pixels.children("Plane")) {
+    const size_t t = plane.attribute("TheT").as_uint(0);
+    if (t < count && plane.attribute("DeltaT") &&
+        plane.attribute("TheC").as_uint(0) == 0 &&
+        plane.attribute("TheZ").as_uint(0) == 0) {
+      times[t] = plane.attribute("DeltaT").as_double() *
+                 SecondsIn(plane.attribute("DeltaTUnit").as_string("s"));
+    }
+  }
+  const double step =
+    pixels.attribute("TimeIncrement").as_double() *
+    SecondsIn(pixels.attribute("TimeIncrementUnit").as_string("s"));
+  for (size_t t = 0; t < count && step > 0; ++t) {
+    if (std::isnan(times[t])) {
+      times[t] = t * step;
+    }
+  }
+  // Times that do not rise are not known, or in a unit that is not
+  this->Times.clear();
+  for (size_t t = 0; t < count; ++t) {
+    if (std::isnan(times[t]) || (t > 0 && times[t] <= times[t - 1])) {
+      return;
+    }
+  }
+  this->Times = times;
 }
 
 //-------------------------------------------------------------------------
@@ -663,6 +749,22 @@ bool vtkOMETiffReader::vtkOMETiffReaderInternal::CanRead()
            ( !this->TileDepth ) &&
            ( this->BitsPerSample == 8 || this->BitsPerSample == 16 ||
              this->BitsPerSample == 32) );
+}
+
+//-------------------------------------------------------------------------
+bool vtkOMETiffReader::IsOme(const char* fileName)
+{
+  TIFFSetWarningHandler(nullptr);
+  TIFF* image = TIFFOpen(fileName, "r");
+  if (!image) {
+    return false;
+  }
+  char* text = nullptr;
+  const bool found =
+    TIFFGetField(image, TIFFTAG_IMAGEDESCRIPTION, &text) && text &&
+    std::string(text).substr(0, 4000).find("<OME") != std::string::npos;
+  TIFFClose(image);
+  return found;
 }
 
 //-------------------------------------------------------------------------
@@ -874,6 +976,8 @@ void vtkOMETiffReader::ExecuteDataWithInformation(vtkDataObject *output,
   // Reading closes the file, which forgets these
   const auto channels = this->InternalImage->Channels;
   const auto lens = this->InternalImage->Lens;
+  const auto times = this->InternalImage->Times;
+  const size_t arrays = this->InternalImage->Pages.size();
   vtkSmartPointer<vtkFieldData> fd = data->GetFieldData();
   if (!fd) {
     fd = vtkSmartPointer<vtkFieldData>::New();
@@ -888,16 +992,22 @@ void vtkOMETiffReader::ExecuteDataWithInformation(vtkDataObject *output,
   fd->AddArray(units);
   data->SetSpacing(this->InternalImage->OmePhysicalPixelSize);
 
-  // One array per channel; the first is the active one
+  // One array per channel, and the same again for each time point; the first
+  // is the active one
   data->GetPointData()->GetScalars()->SetName(
     channels.size() > 1 ? channels[0].Name.c_str() : "Tiff Scalars");
-  for (this->CurrentChannel = 0; this->CurrentChannel < channels.size();
+  for (this->CurrentChannel = 0; this->CurrentChannel < arrays;
        ++this->CurrentChannel) {
     auto* scalars = data->GetPointData()->GetScalars();
     if (this->CurrentChannel > 0) {
       auto array = vtkSmartPointer<vtkDataArray>::Take(
         vtkDataArray::CreateDataArray(data->GetScalarType()));
-      array->SetName(channels[this->CurrentChannel].Name.c_str());
+      const size_t time = this->CurrentChannel / channels.size();
+      std::string name = channels[this->CurrentChannel % channels.size()].Name;
+      if (time > 0) {
+        name += " @" + std::to_string(time + 1);
+      }
+      array->SetName(name.c_str());
       array->SetNumberOfComponents(scalars->GetNumberOfComponents());
       array->SetNumberOfTuples(scalars->GetNumberOfTuples());
       data->GetPointData()->AddArray(array);
@@ -913,6 +1023,17 @@ void vtkOMETiffReader::ExecuteDataWithInformation(vtkDataObject *output,
     }
   }
   this->InternalImage->Clean();
+
+  if (arrays > channels.size()) {
+    // Tomviz makes a time series of the arrays by this
+    vtkNew<vtkDoubleArray> when;
+    when->SetName("time_points");
+    for (size_t t = 0; t < arrays / channels.size(); ++t) {
+      when->InsertNextValue(
+        times.empty() ? std::numeric_limits<double>::quiet_NaN() : times[t]);
+    }
+    fd->AddArray(when);
+  }
 
   for (const auto& known : lens) {
     vtkNew<vtkDoubleArray> values;

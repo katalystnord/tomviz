@@ -32,12 +32,24 @@ def test_colors_times_and_orientation() -> None:
     assert image.GetDimensions() == (5, 4, 3)
     assert image.GetSpacing() == (0.1, 0.1, 2)
     first, second = values(image, 'DAPI'), values(image, 'DAPI (2)')
-    # The first time; the first row of the picture is at the top
+    # The first row of the picture is at the top
     assert np.array_equal(first, data[0, 0, :, ::-1].transpose(2, 1, 0))
     assert np.array_equal(second, data[0, 1, :, ::-1].transpose(2, 1, 0))
+    later = values(image, 'DAPI (2) @2')
+    assert np.array_equal(later, data[1, 1, :, ::-1].transpose(2, 1, 0))
+    when = image.GetFieldData().GetArray('time_points')
+    assert when.GetNumberOfTuples() == 2 and np.isnan(when.GetValue(1))
     colors = image.GetFieldData().GetArray('channel_colors')
     assert colors.GetTuple(0) == (0, 114, 255)  # white says nothing
     assert colors.GetTuple(1) == (0, 9, 0)
+
+
+def test_times_begin_at_zero() -> None:
+    image = to_image(Scan(np.zeros((3, 4, 5), np.uint8), tuple('TYX'), {},
+                          times=[7.0, 8.5, 10.0]))
+    when = image.GetFieldData().GetArray('time_points')
+    assert [when.GetValue(i) for i in range(3)] == [0.0, 1.5, 3.0]
+    assert image.GetPointData().GetNumberOfArrays() == 3
 
 
 def test_one_color_needs_no_channels() -> None:

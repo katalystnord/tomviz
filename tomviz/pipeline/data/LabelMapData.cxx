@@ -11,15 +11,19 @@
 #include <vtkDataArray.h>
 #include <vtkDataArrayRange.h>
 #include <vtkDoubleArray.h>
+#include <vtkFieldData.h>
 #include <vtkImageData.h>
 #include <vtkNew.h>
 #include <vtkPiecewiseFunction.h>
 #include <vtkSMPropertyHelper.h>
 #include <vtkSMProxy.h>
+#include <vtkStringArray.h>
 
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
+#include <QSet>
+#include <QStringList>
 
 #include <algorithm>
 #include <cmath>
@@ -133,7 +137,7 @@ void fillLabelFunctions(const LabelTable& table,
     rgb->InsertNextTuple3(entry.color.redF(), entry.color.greenF(),
                           entry.color.blueF());
     opacityPoints.push_back(node.first);
-    opacityPoints.push_back(entry.visible ? 1.0 : 0.0);
+    opacityPoints.push_back(entry.visible ? entry.color.alphaF() : 0.0);
   }
 
   ctf->RemoveAllPoints();
@@ -196,6 +200,13 @@ void LabelTable::setAllVisible(bool visible)
   }
 }
 
+bool LabelTable::isSeeThrough() const
+{
+  return std::any_of(m_entries.begin(), m_entries.end(), [](const auto& entry) {
+    return entry.visible && entry.color.alpha() < 255;
+  });
+}
+
 void LabelTable::reconcile(
   const QVector<QPair<double, vtkIdType>>& scanned, bool truncated)
 {
@@ -247,7 +258,7 @@ QJsonObject LabelTable::serialize() const
       obj["name"] = entry.name;
     }
     obj["color"] = QJsonArray{ entry.color.redF(), entry.color.greenF(),
-                               entry.color.blueF() };
+                               entry.color.blueF(), entry.color.alphaF() };
     obj["visible"] = entry.visible;
     labels.append(obj);
   }
@@ -272,10 +283,11 @@ bool LabelTable::deserialize(const QJsonObject& json)
     entry.name = obj.value("name").toString();
     entry.visible = obj.value("visible").toBool(true);
     auto rgb = obj.value("color").toArray();
-    if (rgb.size() == 3) {
+    if (rgb.size() >= 3) {
       entry.color = QColor::fromRgbF(rgb.at(0).toDouble(),
                                      rgb.at(1).toDouble(),
-                                     rgb.at(2).toDouble());
+                                     rgb.at(2).toDouble(),
+                                     rgb.at(3).toDouble(1.0));
     }
     m_entries.append(entry);
   }
@@ -338,7 +350,32 @@ void LabelMapData::refreshLabels(bool force)
               return a.first < b.first;
             });
 
+  // What the user gave a label stays; a label that is new gets what the
+  // operator that made it says
+  QSet<double> known;
+  for (const auto& entry : m_labels.entries()) {
+    known.insert(entry.value);
+  }
   m_labels.reconcile(scanned, worker.truncated);
+  auto* names = vtkStringArray::SafeDownCast(
+    image->GetFieldData()->GetAbstractArray("label_names"));
+  auto* colors = image->GetFieldData()->GetArray("label_colors");
+  for (int i = 0; i < m_labels.count(); ++i) {
+    const double value = m_labels.at(i).value;
+    if (known.contains(value) || value < 0) {
+      continue;
+    }
+    const auto at = static_cast<vtkIdType>(value);
+    if (names && at < names->GetNumberOfValues()) {
+      m_labels.setName(i, QString::fromStdString(names->GetValue(at)));
+    }
+    if (colors && at < colors->GetNumberOfTuples() &&
+        colors->GetNumberOfComponents() == 4) {
+      double c[4];
+      colors->GetTuple(at, c);
+      m_labels.setColor(i, QColor::fromRgbF(c[0], c[1], c[2], c[3]));
+    }
+  }
 
   m_scannedImage = image;
   m_scannedMTime = image ? image->GetMTime() : 0;
@@ -347,7 +384,23 @@ void LabelMapData::refreshLabels(bool force)
 
 void LabelMapData::adoptLabelsFrom(const LabelMapData& previous)
 {
-  m_labels = previous.m_labels;
+  // Labels that mean something else now, such as other colors of a scan,
+  // begin anew
+  auto namesOf = [](const LabelMapData& data) {
+    QStringList names;
+    auto* image = data.imageData();
+    auto* array = image ? vtkStringArray::SafeDownCast(
+                            image->GetFieldData()->GetAbstractArray(
+                              "label_names"))
+                        : nullptr;
+    for (vtkIdType i = 0; array && i < array->GetNumberOfValues(); ++i) {
+      names << QString::fromStdString(array->GetValue(i));
+    }
+    return names;
+  };
+  if (namesOf(previous) == namesOf(*this)) {
+    m_labels = previous.m_labels;
+  }
   // The adopted table describes the previous payload's label set, not
   // ours, so it has to be reconciled even when our scan cache is warm.
   refreshLabels(/*force=*/true);

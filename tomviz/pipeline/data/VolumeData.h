@@ -240,6 +240,11 @@ public:
   };
 
   void setTimeSteps(const QList<TimeStep>& steps);
+  /// The data of an image that a reader made. If the image has several time
+  /// points, they become time steps: the reader gives the arrays of all of
+  /// them, one time point after the other, and in the field data array
+  /// "time_points" the time of each in seconds, or NaN if it is not known.
+  static std::shared_ptr<VolumeData> fromReader(vtkImageData* image);
   QList<TimeStep> timeSteps() const;
   bool hasTimeSteps() const;
   int currentTimeStepIndex() const;

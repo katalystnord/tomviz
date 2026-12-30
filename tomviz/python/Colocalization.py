@@ -22,6 +22,8 @@ import tomviz.utils
 from tomviz.dataset import Dataset
 
 NAMES = ('Pearson', 'Manders M1', 'Manders M2')
+# How solid the places with one color only are drawn
+FAINT = 0.05
 COLUMNS = ['Threshold 1', 'Threshold 2', *NAMES,
            'Volume 1 (%)', 'Volume 2 (%)', 'Both (%)',
            'Pearson by Chance', 'M1 by Chance', 'M2 by Chance',
@@ -124,6 +126,18 @@ def chance(maps: np.ndarray, spacing: tuple[float, ...], least: float
             list(100 * (values >= maps[:, :1, 0] - 1e-9).mean(axis=1)))
 
 
+def label_looks(names: list[str], colors: dict[str, tuple[float, ...]]
+                ) -> list[tuple[str, tuple[float, ...]]]:
+    """A name and a color (red, green, blue, opacity) for each label: each
+    color of the scan is faint and as in the scan, and both are solid white."""
+    own = [colors.get(name, other) for name, other in
+           zip(names, ((0.0, 1.0, 0.0), (1.0, 0.0, 1.0)))]
+    return [('Neither', (0.0, 0.0, 0.0, 0.0)),
+            *((f'Only {name}', (*color, FAINT))
+              for name, color in zip(names, own)),
+            ('Both', (1.0, 1.0, 1.0, 1.0))]
+
+
 class Colocalization(tomviz.operators.CancelableOperator):
 
     def transform(self, dataset: Dataset,
@@ -174,7 +188,8 @@ class Colocalization(tomviz.operators.CancelableOperator):
 
         print(f"Pearson is {numbers[0]:.2f}; by chance it would be "
               f"{mean[0]:.2f}.")
-        print(f'Labels: 1 is only {names[0]}, 2 is only {names[1]}, 3 is both.')
+        print(f'Faint is only {names[0]} (1) or {names[1]} (2), and solid '
+              'white is both (3).')
 
         n = a.shape[0]
         steps = np.arange(-(n // 2), n - n // 2)
@@ -182,6 +197,8 @@ class Colocalization(tomviz.operators.CancelableOperator):
         child = dataset.create_child_dataset()
         child.set_scalars('Colocalization', np.asfortranarray(kinds))
         child.active_name = 'Colocalization'
+        child.metadata = dict(child.metadata, labels=label_looks(
+            names, dataset.metadata.get('colors', {})))
         self.progress.value = 100
         return {
             'where': child,

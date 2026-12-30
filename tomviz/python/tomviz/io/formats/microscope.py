@@ -13,12 +13,15 @@
 #
 # A file opens as one array per color, named as in the microscope software, in
 # micrometers. It can hold several images: the one with the most voxels is
-# read, at the first time point. The arrays channel_names and channel_colors
+# read. A time series has the arrays of all its time points, one after the
+# other, and their times in time_points in the field data: Tomviz makes a
+# series of steps of them. The arrays channel_names and channel_colors
 # in the field data make Tomviz show each color as a volume of its own; the
 # OME-TIFF reader gives the same. What is known of the lens goes into arrays
 # lens_*, from which the Confocal operators take their settings.
 
 import importlib
+import math
 from dataclasses import dataclass, field
 from xml.etree import ElementTree
 
@@ -53,6 +56,8 @@ class Scan:
     # na, index and pinhole (in Airy units): one value; excitation and
     # emission, in nanometers: one for each color
     lens: dict[str, list[float]] = field(default_factory=dict)
+    # Of each time point, in seconds
+    times: list[float] = field(default_factory=list)
 
 
 def _spacing(image) -> dict[str, float]:
@@ -68,6 +73,12 @@ def _spacing(image) -> dict[str, float]:
             out[axis] = abs(float(at[-1]) - float(at[0])) / (
                 len(at) - 1) * scale
     return out
+
+
+def _times(image) -> list[float]:
+    """In seconds, from the same coordinates."""
+    at = image.coords.get('T')
+    return [] if at is None else [float(value) for value in at]
 
 
 def _hex(color: str | None) -> tuple[int, int, int] | None:
@@ -131,7 +142,8 @@ def _read_czi(module, path: str) -> Scan:
                      'excitation': _numbers(c.get('ExcitationWavelength')
                                             for c in channels.values()),
                      'emission': _numbers(c.get('EmissionWavelength')
-                                          for c in channels.values())})
+                                          for c in channels.values())},
+                    _times(image))
 
 
 def _read_lif(module, path: str) -> Scan:
@@ -150,13 +162,15 @@ def _read_lif(module, path: str) -> Scan:
                     {'na': setting('NumericalAperture'),
                      'index': setting('RefractionIndex'),
                      'pinhole': setting('PinholeAiry'),
-                     'excitation': excitation, 'emission': emission})
+                     'excitation': excitation, 'emission': emission},
+                    _times(image))
 
 
 def _read_oir(module, path: str) -> Scan:
     with module.OirFile(path) as f:
         names = [str(name) for name in f.coords.get('C', [])]
-        return Scan(f.asarray(), tuple(f.dims), _spacing(f), names)
+        return Scan(f.asarray(), tuple(f.dims), _spacing(f), names,
+                    times=_times(f))
 
 
 def _read_nd2(module, path: str) -> Scan:
@@ -164,6 +178,12 @@ def _read_nd2(module, path: str) -> Scan:
         size = f.voxel_size()
         found = f.metadata.channels or []
         channels = [c.channel for c in found]
+        # An image of the sequence for each step of T, and of Z within it
+        axes = [a for a in f.sizes if a not in 'CYXS']
+        step = math.prod(f.sizes[a] for a in axes[1:])
+        times = [f.frame_metadata(i * step).channels[0].time.relativeTimeMs
+                 / 1000 for i in range(f.sizes['T'])
+                 ] if axes[:1] == ['T'] else []
         return Scan(f.asarray(), tuple(f.sizes),
                     {'X': size.x, 'Y': size.y, 'Z': size.z},
                     [c.name for c in channels],
@@ -175,7 +195,7 @@ def _read_nd2(module, path: str) -> Scan:
                      'excitation': _numbers(c.excitationLambdaNm
                                             for c in channels),
                      'emission': _numbers(c.emissionLambdaNm
-                                          for c in channels)})
+                                          for c in channels)}, times)
 
 
 def _oib_number(value) -> float:
@@ -188,10 +208,14 @@ def _oib_number(value) -> float:
 
 def _read_oib(module, path: str) -> Scan:
     with module.OifFile(path) as f:
-        settings, spacing = f.mainfile, {}
+        settings, spacing, times = f.mainfile, {}, []
         for i in range(9):
             axis = settings.get(f'Axis {i} Parameters Common', {})
             code, count = axis.get('AxisCode'), int(axis.get('MaxSize', 0))
+            if code == 'T' and count > 1 and axis.get('PixUnit') == 'ms':
+                times = np.linspace(_oib_number(axis['StartPosition']) / 1000,
+                                    _oib_number(axis['EndPosition']) / 1000,
+                                    count).tolist()
             scale = _MICROMETERS.get(axis.get('PixUnit'))
             if code not in ('X', 'Y', 'Z') or count < 2 or scale is None:
                 continue
@@ -206,7 +230,7 @@ def _read_oib(module, path: str) -> Scan:
                     [str(c.get('DyeName') or '') for c in channels], [],
                     {kind.lower(): _numbers(c.get(f'{kind}Wavelength')
                                             for c in channels)
-                     for kind in ('Excitation', 'Emission')})
+                     for kind in ('Excitation', 'Emission')}, times)
 
 
 _PACKAGES = {'czi': ('czifile', _read_czi), 'lif': ('liffile', _read_lif),
@@ -215,14 +239,14 @@ _PACKAGES = {'czi': ('czifile', _read_czi), 'lif': ('liffile', _read_lif),
 
 
 def channels(scan: Scan) -> tuple[list[np.ndarray], str]:
-    """The colors as arrays (x, y, z), and what of the file was left out.
-    Spectral steps count as colors; other axes are read at their first
-    position."""
+    """The colors as arrays (x, y, z), at each time point after the other, and
+    what of the file was left out. Spectral steps count as colors; other axes
+    are read at their first position."""
     array, axes, left_out = scan.array, list(scan.axes), []
     if axes[-1] == 'S' and array.shape[-1] in (3, 4):
         raise ValueError('it is a color photograph, not a stack of light '
                          'measurements')
-    for axis in [a for a in axes if a not in 'XYZCL']:
+    for axis in [a for a in axes if a not in 'XYZCLT']:
         i = axes.index(axis)
         if array.shape[i] > 1:
             left_out.append(f'{array.shape[i]} positions along {axis}')
@@ -230,11 +254,11 @@ def channels(scan: Scan) -> tuple[list[np.ndarray], str]:
         axes.pop(i)
     if 'X' not in axes or 'Y' not in axes:
         raise ValueError(f'its axes are {scan.axes}, not an image')
-    for axis in 'ZLC':
+    for axis in 'ZLCT':
         if axis not in axes:
             array, axes = array[None], [axis] + axes
-    array = array.transpose([axes.index(a) for a in 'CLXYZ'])
-    array = array.reshape(-1, *array.shape[2:])
+    array = array.transpose([axes.index(a) for a in 'TCLXYZ'])
+    array = array.reshape(-1, *array.shape[3:])
     # The first row is the top of the picture, so it is the highest y
     return list(array[:, :, ::-1]), ', '.join(left_out)
 
@@ -259,12 +283,15 @@ def to_image(scan: Scan) -> vtkImageData:
     arrays, left_out = channels(scan)
     if left_out:
         print(f'Tomviz reads the first of {left_out}')
-    names, colors = _label(scan, len(arrays))
+    steps = scan.array.shape[scan.axes.index('T')] if 'T' in scan.axes else 1
+    count = len(arrays) // steps
+    names, colors = _label(scan, count)
     x, y, z = arrays[0].shape
     image = vtkImageData()
     image.SetExtent(0, x - 1, 0, y - 1, 0, z - 1)
     image.SetSpacing([scan.spacing.get(a) or 1.0 for a in 'XYZ'])
-    for name, array in zip(names, arrays):
+    for i, array in enumerate(arrays):
+        name = names[i % count] + (f' @{i // count + 1}' if i >= count else '')
         tomviz.internal_utils.set_array(image, np.asfortranarray(array),
                                         name=name)
     image.GetPointData().SetActiveScalars(names[0])
@@ -275,14 +302,22 @@ def to_image(scan: Scan) -> vtkImageData:
         units.InsertNextValue('um')
     image.GetFieldData().AddArray(units)
     for kind, values in scan.lens.items():
-        if len(values) == (len(arrays) if kind in ('excitation', 'emission')
+        if len(values) == (count if kind in ('excitation', 'emission')
                            else 1):
             array = vtkDoubleArray()
             array.SetName(f'lens_{kind}')
             for value in values:
                 array.InsertNextValue(value)
             image.GetFieldData().AddArray(array)
-    if len(arrays) > 1:
+    if steps > 1:
+        rising = len(scan.times) == steps and np.all(np.diff(scan.times) > 0)
+        when = vtkDoubleArray()
+        when.SetName('time_points')
+        for i in range(steps):
+            when.InsertNextValue(scan.times[i] - scan.times[0] if rising
+                                 else math.nan)
+        image.GetFieldData().AddArray(when)
+    if count > 1:
         labels = vtkStringArray()
         labels.SetName('channel_names')
         shades = vtkUnsignedCharArray()

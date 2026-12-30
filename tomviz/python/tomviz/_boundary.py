@@ -37,6 +37,7 @@ import numpy as np
 # objects handed to this module. Without it the cast degrades to a
 # bare vtkObject wrapper.
 import vtkmodules.vtkCommonDataModel  # noqa: F401
+from vtkmodules.vtkCommonCore import vtkStringArray
 from vtkmodules.util import numpy_support as np_s
 from vtkmodules.util.vtkConstants import VTK_DOUBLE, VTK_INT
 
@@ -145,6 +146,12 @@ def wrap_vtk_image(image, legacy=False):
     lens = _lens(image)
     if lens:
         dataset.metadata = dict(dataset.metadata, lens=lens)
+    colors = image.GetFieldData().GetArray('channel_colors')
+    names = image.GetFieldData().GetAbstractArray('channel_names')
+    if colors is not None and names is not None:
+        dataset.metadata = dict(dataset.metadata, colors={
+            names.GetValue(i): tuple(c / 255 for c in colors.GetTuple(i))
+            for i in range(names.GetNumberOfValues())})
 
     _set_backing(dataset, image)
     return dataset
@@ -154,6 +161,22 @@ def _same_buffer(a, b) -> bool:
     """True when two numpy arrays alias the same memory block."""
     return (a.__array_interface__['data'][0] ==
             b.__array_interface__['data'][0] and a.nbytes == b.nbytes)
+
+
+def _set_labels(image, labels):
+    """What the labels of a label map are, from the first, 0: a name and a
+    color (red, green, blue, opacity) for each, in the field data arrays
+    label_names and label_colors."""
+    fd = image.GetFieldData()
+    names = vtkStringArray()
+    names.SetName('label_names')
+    for name, _ in labels:
+        names.InsertNextValue(name)
+    fd.AddArray(names)
+    colors = np_s.numpy_to_vtk(np.array([color for _, color in labels],
+                                        dtype=np.float64), deep=1)
+    colors.SetName('label_colors')
+    fd.AddArray(colors)
 
 
 def flush_dataset(dataset, image=None):
@@ -223,6 +246,8 @@ def flush_dataset(dataset, image=None):
     _set_field_array(image, 'tilt_angles', dataset.tilt_angles,
                      VTK_DOUBLE)
     _set_field_array(image, 'scan_ids', dataset.scan_ids, VTK_INT)
+    if 'labels' in dataset.metadata:
+        _set_labels(image, dataset.metadata['labels'])
 
     image.Modified()
     return image

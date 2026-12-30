@@ -13,6 +13,8 @@
 #include <vtkSmartPointer.h>
 
 #include <array>
+#include <optional>
+#include <utility>
 #include <vector>
 
 class vtkNonOrthoImagePlaneWidget;
@@ -363,6 +365,8 @@ private:
   // as resident per-brick textures (see VolumeBricking.h).
   vtkNew<vtkMultiBlockVolumeMapper> m_multiBlockMapper;
   vtkSmartPointer<vtkMultiBlockDataSet> m_brickedVolume;
+  /// What is drawn of an image of one slice; null for any other
+  vtkSmartPointer<vtkImageData> m_thickened;
   bool m_usingMultiBlock = false;
 
   // Cut-out state; applied to the mapper by applyCutOut().
@@ -426,6 +430,8 @@ private:
   // for a LabelMap input on this instance. Latches so user overrides
   // stick across subsequent executions.
   bool m_labelMapDefaultsApplied = false;
+  /// Interpolation and lighting from before the sink showed a label map
+  std::optional<std::pair<int, bool>> m_beforeLabelMap;
 };
 
 } // namespace pipeline

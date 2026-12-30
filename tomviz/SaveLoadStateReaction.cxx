@@ -5,6 +5,7 @@
 
 #include "ActiveObjects.h"
 #include "AnimationSerializer.h"
+#include "LoadDataReaction.h"
 #include "animations/AnimationSceneGuard.h"
 #include "MainWindow.h"
 #include "pipeline/LegacyStateLoader.h"
@@ -12,6 +13,7 @@
 #include "pipeline/PipelineStateIO.h"
 #include "pipeline/InputPort.h"
 #include "pipeline/sinks/LegacyModuleSink.h"
+#include "pipeline/SourceNode.h"
 #include "RecentFilesMenu.h"
 #include "Tvh5Format.h"
 #include "Utilities.h"
@@ -189,6 +191,16 @@ void finalizeNewFormatLoad(pipeline::Pipeline* pipeline,
                             Qt::QueuedConnection);
 }
 
+/// Files with several time points were read again, so they can play again.
+void playTimeSteps(pipeline::Pipeline* pipeline)
+{
+  for (auto* node : pipeline->nodes()) {
+    if (auto* source = qobject_cast<pipeline::SourceNode*>(node)) {
+      LoadDataReaction::playTimeSteps(source);
+    }
+  }
+}
+
 /// Active-view fallback: bind any LegacyModuleSink left without a
 /// view to the application's active render view.
 void bindFallbackView(pipeline::Pipeline* pipeline)
@@ -256,6 +268,7 @@ bool SaveLoadStateReaction::loadTvh5(const QString& filename,
   }
 
   bindFallbackView(pipeline);
+  playTimeSteps(pipeline);
   AnimationSerializer::restore(state, pipeline);
   finalizeNewFormatLoad(pipeline, executePipelines);
   return true;
@@ -313,6 +326,7 @@ bool SaveLoadStateReaction::loadTvsm(const QString& filename,
         return false;
       }
       bindFallbackView(pipeline);
+      playTimeSteps(pipeline);
       AnimationSerializer::restore(object, pipeline);
       finalizeNewFormatLoad(pipeline, executePipelines);
       return true;

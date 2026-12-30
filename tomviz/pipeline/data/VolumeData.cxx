@@ -836,6 +836,45 @@ void VolumeData::setType(vtkImageData* image, DataType type)
   }
 }
 
+std::shared_ptr<VolumeData> VolumeData::fromReader(vtkImageData* image)
+{
+  auto* when =
+    image ? image->GetFieldData()->GetArray("time_points") : nullptr;
+  auto* arrays = image ? image->GetPointData() : nullptr;
+  const int count = when ? static_cast<int>(when->GetNumberOfTuples()) : 0;
+  if (count < 2 || arrays->GetNumberOfArrays() % count != 0) {
+    return std::make_shared<VolumeData>(image);
+  }
+
+  const int each = arrays->GetNumberOfArrays() / count;
+  QList<TimeStep> steps;
+  for (int t = 0; t < count; ++t) {
+    vtkNew<vtkImageData> step;
+    step->CopyStructure(image);
+    step->GetFieldData()->ShallowCopy(image->GetFieldData());
+    step->GetFieldData()->RemoveArray("time_points");
+    for (int i = 0; i < each; ++i) {
+      auto* array = arrays->GetArray(t * each + i);
+      if (t > 0) {
+        // Named as at the first time point, so that what is shown of one
+        // step is shown of the next
+        array->SetName(arrays->GetArrayName(i));
+      }
+      step->GetPointData()->AddArray(array);
+    }
+    step->GetPointData()->SetActiveScalars(arrays->GetArrayName(0));
+    auto label = QString("Time %1 of %2").arg(t + 1).arg(count);
+    const double seconds = when->GetTuple1(t) - when->GetTuple1(0);
+    if (std::isfinite(seconds)) {
+      label += QString(": %1 s").arg(seconds, 0, 'f', seconds < 100 ? 1 : 0);
+    }
+    steps.append({ label, step, static_cast<double>(t) });
+  }
+  auto volume = std::make_shared<VolumeData>(steps[0].image);
+  volume->setTimeSteps(steps);
+  return volume;
+}
+
 void VolumeData::setTimeSteps(const QList<TimeStep>& steps)
 {
   m_timeSteps = steps;

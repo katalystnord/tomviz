@@ -15,9 +15,12 @@
 #include <vtkImageData.h>
 #include <vtkNew.h>
 #include <vtkDataArray.h>
+#include <vtkDoubleArray.h>
+#include <vtkFieldData.h>
 #include <vtkPiecewiseFunction.h>
 #include <vtkPointData.h>
 #include <vtkSmartPointer.h>
+#include <vtkStringArray.h>
 
 #include "pipeline/data/LabelMapData.h"
 
@@ -166,6 +169,43 @@ private slots:
     QCOMPARE(second->labels().at(hidden).visible, false);
     QCOMPARE(second->scalarOpacity()->GetValue(1.0), 0.0);
     QCOMPARE(second->scalarOpacity()->GetValue(2.0), 1.0);
+  }
+
+  // An operator can say what its labels are; the user can still change that
+  void labelsAreNamedByTheirMaker()
+  {
+    auto labeled = [](const char* first) {
+      auto data = std::make_shared<LabelMapData>(threeLabelImage());
+      vtkNew<vtkStringArray> names;
+      names->SetName("label_names");
+      vtkNew<vtkDoubleArray> colors;
+      colors->SetName("label_colors");
+      colors->SetNumberOfComponents(4);
+      for (const char* name : { "None", first, "Both" }) {
+        names->InsertNextValue(name);
+        colors->InsertNextTuple4(1, 0, 0, names->GetNumberOfValues() == 2
+                                            ? 0.2 : 1);
+      }
+      data->imageData()->GetFieldData()->AddArray(names);
+      data->imageData()->GetFieldData()->AddArray(colors);
+      data->refreshLabels();
+      return data;
+    };
+    auto cells = labeled("Cells");
+    QCOMPARE(cells->labels().at(1).name, QString("Cells"));
+    QVERIFY(cells->labels().isSeeThrough());
+    cells->applyLabels();
+    QVERIFY(std::abs(cells->scalarOpacity()->GetValue(1.0) - 0.2) < 0.01);
+    QCOMPARE(cells->scalarOpacity()->GetValue(2.0), 1.0);
+
+    cells->labels().setColor(1, Qt::blue);
+    auto again = labeled("Cells");
+    again->adoptLabelsFrom(*cells);
+    QCOMPARE(again->labels().at(1).color, QColor(Qt::blue));
+    // Other labels, not the same ones made again
+    auto nuclei = labeled("Nuclei");
+    nuclei->adoptLabelsFrom(*cells);
+    QCOMPARE(nuclei->labels().at(1).name, QString("Nuclei"));
   }
 
   // Removing labels from the middle leaves every other label its color:

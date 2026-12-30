@@ -11,6 +11,7 @@
 #include "VolumeSinkWidget.h"
 #include "vtkNonOrthoImagePlaneWidget.h"
 
+#include "data/LabelMapData.h"
 #include "data/VolumeData.h"
 
 #include <pqApplicationCore.h>
@@ -286,6 +287,53 @@ struct GuardKey
   }
   bool operator!=(const GuardKey& o) const { return !(*this == o); }
 };
+
+/// A volume of one slice has no thickness, so nothing of it would be drawn.
+/// This gives it that of a few voxels by the same slice twice.
+/// Null for any other image.
+vtkSmartPointer<vtkImageData> thickened(vtkImageData* image)
+{
+  int dims[3];
+  image->GetDimensions(dims);
+  if (dims[2] != 1 || dims[0] < 2 || dims[1] < 2) {
+    return nullptr;
+  }
+  double spacing[3];
+  double origin[3];
+  int extent[6];
+  image->GetSpacing(spacing);
+  image->GetOrigin(origin);
+  image->GetExtent(extent);
+  origin[2] += extent[4] * spacing[2];
+  spacing[2] = 4 * std::min(spacing[0], spacing[1]);
+  origin[2] -= spacing[2] / 2;
+  extent[4] = 0;
+  extent[5] = 1;
+
+  auto thick = vtkSmartPointer<vtkImageData>::New();
+  thick->SetExtent(extent);
+  thick->SetSpacing(spacing);
+  thick->SetOrigin(origin);
+  auto* from = image->GetPointData();
+  for (int i = 0; i < from->GetNumberOfArrays(); ++i) {
+    auto* array = from->GetArray(i);
+    if (!array) {
+      continue;
+    }
+    const vtkIdType count = array->GetNumberOfTuples();
+    auto twice = vtkSmartPointer<vtkDataArray>::Take(array->NewInstance());
+    twice->SetName(array->GetName());
+    twice->SetNumberOfComponents(array->GetNumberOfComponents());
+    twice->SetNumberOfTuples(2 * count);
+    twice->InsertTuples(0, count, 0, array);
+    twice->InsertTuples(count, count, 0, array);
+    thick->GetPointData()->AddArray(twice);
+  }
+  if (auto* active = from->GetScalars()) {
+    thick->GetPointData()->SetActiveScalars(active->GetName());
+  }
+  return thick;
+}
 
 /// Opacity below which a sample is treated as fully transparent, matching
 /// what the shader skips.
@@ -1179,12 +1227,22 @@ bool VolumeSink::consume(const QMap<QString, PortData>& inputs)
   // smears across discrete label boundaries (visually wrong) and the
   // unlit volumetric look hides 3-D structure of segmentation regions.
   // Flip both to sensible defaults on the first encounter and latch so
-  // user overrides stick.
-  if (!m_labelMapDefaultsApplied &&
-      inputs["volume"].type() == PortType::LabelMap) {
+  // user overrides stick. Labels that are to be seen through stay unlit, as
+  // their edges would hide what is behind them. When the sink shows other
+  // data again, such as when the operator that made the labels is removed, it
+  // draws that as it did before.
+  const bool isLabelMap = inputs["volume"].type() == PortType::LabelMap;
+  if (isLabelMap && !m_labelMapDefaultsApplied) {
+    m_beforeLabelMap = { interpolationType(), lighting() };
     setInterpolationType(VTK_NEAREST_INTERPOLATION);
-    setLighting(true);
+    auto labels = labelMapData(volume);
+    setLighting(!labels || !labels->labels().isSeeThrough());
     m_labelMapDefaultsApplied = true;
+  } else if (!isLabelMap && m_beforeLabelMap) {
+    setInterpolationType(m_beforeLabelMap->first);
+    setLighting(m_beforeLabelMap->second);
+    m_beforeLabelMap.reset();
+    m_labelMapDefaultsApplied = false;
   }
 
   updateMapperForInput(volume->imageData());
@@ -1237,6 +1295,10 @@ int VolumeSink::maxTextureSize() const
 
 void VolumeSink::updateMapperForInput(vtkImageData* image)
 {
+  m_thickened = thickened(image);
+  if (m_thickened) {
+    image = m_thickened;
+  }
   const int maxTex = maxTextureSize();
   if (exceedsTextureLimit(image, maxTex)) {
     // Too big for a single 3-D texture: brick it and render with resident
@@ -2128,7 +2190,7 @@ void VolumeSink::applyExploded()
     return;
   }
 
-  auto* image = vol->imageData();
+  auto* image = m_thickened ? m_thickened.Get() : vol->imageData();
   const int chunks = m_explodedChunks;
 
   // Extra slabs are clones of slab 0's configuration on the same image.
@@ -3035,6 +3097,10 @@ QJsonObject VolumeSink::serialize() const
   json["solidity"] = solidity();
   json["activeScalars"] = activeScalarsToName(m_activeScalars);
   json["labelMapDefaultsApplied"] = m_labelMapDefaultsApplied;
+  if (m_beforeLabelMap) {
+    json["beforeLabelMap"] =
+      QJsonArray{ m_beforeLabelMap->first, m_beforeLabelMap->second };
+  }
 
   QJsonObject cutOut;
   cutOut["enabled"] = m_cutOutEnabled;
@@ -3144,6 +3210,10 @@ bool VolumeSink::deserialize(const QJsonObject& json)
   // settings are intentional and skip the auto-override.
   m_labelMapDefaultsApplied =
     json["labelMapDefaultsApplied"].toBool(true);
+  const auto before = json["beforeLabelMap"].toArray();
+  if (before.size() == 2) {
+    m_beforeLabelMap = { before[0].toInt(), before[1].toBool() };
+  }
   return true;
 }
 

@@ -62,7 +62,7 @@ public:
   void viewChanged(vtkSMViewProxy* view)
   {
     auto* pqview = tomviz::convert<pqView*>(view);
-    if (activeView == pqview) {
+    if (activeView == pqview && textWidget->GetInteractor()) {
       return;
     }
 
@@ -103,12 +103,22 @@ public:
       if (watchedPort) {
         disconnect(watchedPort, &pipeline::OutputPort::intermediateDataApplied,
                    this, nullptr);
+        disconnect(watchedPort, &pipeline::OutputPort::dataChanged, this,
+                   nullptr);
       }
       watchedPort = port;
       if (port) {
         connect(port, &pipeline::OutputPort::intermediateDataApplied, this,
                 &Internal::updateLabel);
+        // A session that is opened has the port before its data
+        connect(port, &pipeline::OutputPort::dataChanged, this,
+                &Internal::activeDataChanged, Qt::QueuedConnection);
       }
+    }
+
+    // The first view exists before anything announces it
+    if (!textWidget->GetInteractor()) {
+      viewChanged(activeObjects().activeView());
     }
 
     updateVisibility();

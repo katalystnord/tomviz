@@ -33,6 +33,7 @@ extern "C"
 #include "pipeline/OutputPort.h"
 #include "pipeline/Pipeline.h"
 #include "pipeline/SourceNode.h"
+#include "pipeline/data/LabelMapData.h"
 #include "pipeline/sinks/VolumeSink.h"
 #include "vtkOMETiffReader.h"
 
@@ -88,6 +89,16 @@ const char* kTwoColors = "<Channel ID=\"Channel:0:0\" Name=\"Nuclei\" "
                          "Color=\"65535\"/><Channel ID=\"Channel:0:1\" "
                          "EmissionWavelength=\"525.5\"/>";
 
+/// Give a volume its data directly, without running a pipeline
+bool show(pipeline::VolumeSink* volume, const pipeline::PortData& data)
+{
+  struct Open : pipeline::VolumeSink
+  {
+    using pipeline::VolumeSink::consume;
+  };
+  return (volume->*&Open::consume)({ { "volume", data } });
+}
+
 /// The value each slice of an array is filled with
 QList<int> slices(vtkImageData* image, const char* name)
 {
@@ -121,7 +132,7 @@ private slots:
       << "XYCZT" << 1 << "" << L{ 1, 3, 5 } << L{ 2, 4, 6 };
     QTest::newRow("slices first")
       << "XYZCT" << 1 << "<TiffData/>" << L{ 1, 2, 3 } << L{ 4, 5, 6 };
-    QTest::newRow("two times, the first is read")
+    QTest::newRow("two times")
       << "XYTCZ" << 2 << "" << L{ 1, 5, 9 } << L{ 3, 7, 11 };
     QTest::newRow("pages in their own order")
       << "XYCZT" << 1
@@ -150,7 +161,7 @@ private slots:
     reader->SetFileName(path.toLocal8Bit().constData());
     reader->Update();
     auto* image = reader->GetOutput();
-    QCOMPARE(image->GetPointData()->GetNumberOfArrays(), 2);
+    QCOMPARE(image->GetPointData()->GetNumberOfArrays(), 2 * times);
     QCOMPARE(slices(image, "Nuclei"), first);
     QCOMPARE(slices(image, "Channel 2"), second);
 
@@ -177,6 +188,38 @@ private slots:
     image->GetFieldData()->GetArray("channel_colors")->GetTuple(0, color);
     QCOMPARE(color[0], 0.0);
     QCOMPARE(color[2], 255.0);
+  }
+
+  // Elements with a prefix, as some programs write them, and a scan that was
+  // stopped after two of its three time points
+  void timePointsBecomeSteps()
+  {
+    const QString path = m_dir.filePath("times.tif");
+    std::string inside = "<Channel ID=\"Channel:0:0\" Name=\"Nuclei\"/>"
+                         "<Channel ID=\"Channel:0:1\" Name=\"Cells\"/>";
+    for (int t = 0; t < 3; ++t) {
+      inside += "<Plane TheC=\"0\" TheZ=\"0\" TheT=\"" + std::to_string(t) +
+                "\" DeltaT=\"" + std::to_string(500 + 1500 * t) +
+                "\" DeltaTUnit=\"ms\"/>";
+    }
+    QString xml =
+      QString::fromStdString(pixels("XYCZT", 2, 3, 3, inside.c_str()));
+    xml.replace("<", "<OME:").replace("<OME:/", "</OME:");
+    QVERIFY(writeOme(path, xml.toStdString(), 12));
+    QVERIFY(vtkOMETiffReader::IsOme(path.toLocal8Bit().constData()));
+
+    vtkNew<vtkOMETiffReader> reader;
+    reader->SetFileName(path.toLocal8Bit().constData());
+    reader->Update();
+    auto volume = pipeline::VolumeData::fromReader(reader->GetOutput());
+    const auto steps = volume->timeSteps();
+    QCOMPARE(steps.size(), 2);
+    QCOMPARE(steps[1].label, QString("Time 2 of 2: 1.5 s"));
+    QCOMPARE(slices(steps[0].image, "Cells"), (QList<int>{ 2, 4, 6 }));
+    QCOMPARE(slices(steps[1].image, "Nuclei"), (QList<int>{ 7, 9, 11 }));
+    QCOMPARE(slices(steps[1].image, "Cells"), (QList<int>{ 8, 10, 12 }));
+    QVERIFY(steps[1].image->GetFieldData()->HasArray("channel_colors"));
+    QCOMPARE(volume->imageData(), steps[0].image.Get());
   }
 
   void oneColorIsAsBefore()
@@ -216,7 +259,8 @@ private slots:
     }
     QVERIFY(volumes[0]->colorMap() != volumes[1]->colorMap());
 
-    // Labels are not drawn with the map of a color, which is kept for the scan
+    // Labels are not drawn with the map and lighting of a color, which are
+    // kept for the scan
     auto* own = volumes[0]->colorMap();
     auto* input = volumes[0]->inputPort("volume");
     auto* scan = input->link()->from();
@@ -229,6 +273,20 @@ private slots:
     m_pip->removeLink(input->link());
     m_pip->createLink(scan, input);
     QCOMPARE(volumes[0]->colorMap(), own);
+
+    const auto data = scan->data();
+    vtkNew<vtkImageData> image;
+    image->SetDimensions(2, 2, 2);
+    image->AllocateScalars(VTK_UNSIGNED_CHAR, 1);
+    image->GetPointData()->GetScalars()->Fill(1);
+    const pipeline::PortData map(
+      pipeline::makeVolumeData(image.Get(), pipeline::PortType::LabelMap),
+      pipeline::PortType::LabelMap);
+    QVERIFY(!volumes[0]->lighting());
+    QVERIFY(show(volumes[0], map));
+    QVERIFY(volumes[0]->lighting());
+    QVERIFY(show(volumes[0], data));
+    QVERIFY(!volumes[0]->lighting());
   }
 
 private:

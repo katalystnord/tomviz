@@ -88,6 +88,10 @@ public:
   static void setFileNameProperties(const QJsonObject& props,
                                     vtkSMProxy* reader);
 
+  /// Let the animation controls step through the time steps of a source.
+  /// False if it has none.
+  static bool playTimeSteps(pipeline::SourceNode* source);
+
 protected:
   /// Called when the action is triggered.
   void onTriggered() override;

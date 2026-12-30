@@ -117,14 +117,18 @@ bool hasData(vtkSMProxy* reader)
 
 // The range to show of the light in a scan, from a sample of the voxels. It
 // begins at the median, as half of the voxels or more are background, and ends
-// where only a few are brighter, which would leave the rest dark.
-std::array<double, 2> lightRange(vtkDataArray* array)
+// where only a few are brighter, which would leave the rest dark. The same
+// for all time points, given as an array each, so that they can be compared.
+std::array<double, 2> lightRange(const std::vector<vtkDataArray*>& arrays)
 {
-  const vtkIdType count = array->GetNumberOfTuples();
-  const vtkIdType step = std::max<vtkIdType>(1, count / 1000000);
   std::vector<double> values;
-  for (vtkIdType i = 0; i < count; i += step) {
-    values.push_back(array->GetComponent(i, 0));
+  for (auto* array : arrays) {
+    const vtkIdType count = array->GetNumberOfTuples();
+    const vtkIdType step = std::max<vtkIdType>(
+      1, count * static_cast<vtkIdType>(arrays.size()) / 1000000);
+    for (vtkIdType i = 0; i < count; i += step) {
+      values.push_back(array->GetComponent(i, 0));
+    }
   }
   auto valueAt = [&values](double part) {
     auto at = values.begin() + static_cast<size_t>(part * (values.size() - 1));
@@ -136,7 +140,7 @@ std::array<double, 2> lightRange(vtkDataArray* array)
     range = { valueAt(0.5), valueAt(0.999) };
   }
   if (range[1] <= range[0]) {
-    array->GetRange(range.data(), 0);
+    arrays[0]->GetRange(range.data(), 0);
   }
   return range;
 }
@@ -178,7 +182,12 @@ QList<tomviz::pipeline::VolumeSink*> createChannelVolumes(
     sink->setActiveScalars(index);
     sink->setLighting(false);
     sink->setUseDetachedColorMap(true);
-    const auto range = lightRange(array);
+    std::vector<vtkDataArray*> times = { array };
+    for (int t = 1; t < vol->timeSteps().size(); ++t) {
+      times.push_back(
+        vol->timeSteps()[t].image->GetPointData()->GetArray(index));
+    }
+    const auto range = lightRange(times);
     if (auto* map = sink->colorMap()) {
       double c[3];
       colors->GetTuple(i, c);
@@ -234,7 +243,7 @@ pipeline::SourceNode* LoadDataReaction::createSourceFromImageData(
     nodeLabel = QFileInfo(fileNames[0]).completeBaseName();
   }
 
-  auto volumeData = std::make_shared<pipeline::VolumeData>(image);
+  auto volumeData = pipeline::VolumeData::fromReader(image);
   volumeData->setLabel(nodeLabel);
   pipeline::PortType dataType = volumeData->hasTiltAngles()
     ? pipeline::PortType::TiltSeries
@@ -323,7 +332,6 @@ QList<pipeline::SourceNode*> LoadDataReaction::loadData(bool isTimeSeries)
     auto firstVol =
       pipeline::getOutputData<pipeline::VolumeDataPtr>(sources[0]);
     if (firstVol) {
-      std::vector<double> times;
       QList<pipeline::VolumeData::TimeStep> timeSteps;
 
       for (int i = 0; i < sources.size(); ++i) {
@@ -333,7 +341,6 @@ QList<pipeline::SourceNode*> LoadDataReaction::loadData(bool isTimeSeries)
           continue;
         }
         double t = static_cast<double>(i);
-        times.push_back(t);
         timeSteps.append({ vol->label(), vol->imageData(), t });
 
         if (i != 0) {
@@ -345,21 +352,36 @@ QList<pipeline::SourceNode*> LoadDataReaction::loadData(bool isTimeSeries)
       firstVol->setTimeSteps(timeSteps);
       sources = { sources[0] };
 
-      // Drive step switching from the animation clock. Self-owned: it
-      // deletes itself when the source node goes away.
-      new TimeSeriesAnimation(sources[0]);
-
-      // Set the animation time steps and change the play mode to
-      // "Snap To TimeSteps".
-      tomviz::snapAnimationToTimeSteps(times);
-
-      // Also set the number of time steps in the sequence to match
-      // (this only matters if the user switches to "Sequence" play mode)
-      tomviz::setAnimationNumberOfFrames(static_cast<int>(times.size()));
+      playTimeSteps(sources[0]);
     }
   }
 
   return sources;
+}
+
+bool LoadDataReaction::playTimeSteps(pipeline::SourceNode* source)
+{
+  auto volume = pipeline::getOutputData<pipeline::VolumeDataPtr>(source);
+  if (!volume || volume->timeSteps().size() < 2) {
+    return false;
+  }
+  std::vector<double> times;
+  for (const auto& step : volume->timeSteps()) {
+    times.push_back(step.time);
+  }
+
+  // Drive step switching from the animation clock. Self-owned: it
+  // deletes itself when the source node goes away.
+  new TimeSeriesAnimation(source);
+
+  // Set the animation time steps and change the play mode to
+  // "Snap To TimeSteps".
+  tomviz::snapAnimationToTimeSteps(times);
+
+  // Also set the number of time steps in the sequence to match
+  // (this only matters if the user switches to "Sequence" play mode)
+  tomviz::setAnimationNumberOfFrames(static_cast<int>(times.size()));
+  return true;
 }
 
 pipeline::SourceNode* LoadDataReaction::loadData(const QString& fileName,
@@ -505,6 +527,8 @@ pipeline::SourceNode* LoadDataReaction::loadData(const QStringList& fileNames,
   source->setProperty("fileNames", fileNames);
 
   if (addToPipeline) {
+    // A file with several time points plays these, not a camera orbit
+    createCameraOrbit = !playTimeSteps(source) && createCameraOrbit;
     LoadDataReaction::sourceNodeAdded(source, defaultModules, child,
                                       createCameraOrbit);
   }

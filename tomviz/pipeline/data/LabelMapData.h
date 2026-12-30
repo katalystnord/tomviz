@@ -26,6 +26,7 @@ struct LabelEntry
   /// User-assigned name. Empty means "never named"; displayName()
   /// supplies the fallback shown in the UI.
   QString name;
+  /// Its alpha is how solid a volume shows the label.
   QColor color;
   bool visible = true;
   /// Number of voxels carrying this value, from the last scan.
@@ -74,6 +75,9 @@ public:
   /// True when the last scan gave up at maxLabels, so the table holds a
   /// prefix of the labels actually present rather than all of them.
   bool isTruncated() const { return m_truncated; }
+
+  /// True when a label is to be seen through.
+  bool isSeeThrough() const;
 
   /// Replace the entries with @a scanned (value, voxel count) pairs in
   /// ascending value order, carrying over the name, color and

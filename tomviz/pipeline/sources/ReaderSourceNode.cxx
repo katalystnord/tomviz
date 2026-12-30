@@ -68,7 +68,7 @@ bool ReaderSourceNode::execute()
     return false;
   }
 
-  auto volume = std::make_shared<VolumeData>(result.imageData);
+  auto volume = VolumeData::fromReader(result.imageData);
   volume->setLabel(QFileInfo(m_fileNames.first()).baseName());
   if (!result.tiltAngles.isEmpty()) {
     volume->setTiltAngles(result.tiltAngles);

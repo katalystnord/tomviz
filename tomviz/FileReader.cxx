@@ -286,17 +286,23 @@ ReadResult readImageData(const QStringList& fileNames,
     return result;
   }
 
-  // *.ome.tif[f] — multi-channel OME-TIFF.
-  if (completeSuffix.endsWith("ome.tif") ||
-      completeSuffix.endsWith("ome.tiff")) {
+  // OME-TIFF: several colors and time points. Not every program that writes
+  // it names the file .ome.tif.
+  const bool isOmeName = completeSuffix.endsWith("ome.tif") ||
+                         completeSuffix.endsWith("ome.tiff");
+  if (isOmeName ||
+      (fileNames.size() == 1 && (suffix == "tif" || suffix == "tiff") &&
+       vtkOMETiffReader::IsOme(fileName.toLocal8Bit().constData()))) {
     vtkNew<vtkOMETiffReader> reader;
     reader->SetFileName(fileName.toLocal8Bit().constData());
     reader->Update();
-    result.imageData = reader->GetOutput();
-    QJsonObject rprops;
-    rprops["name"] = "OMETIFFReader";
-    result.readerProperties = rprops;
-    return result;
+    if (isOmeName || reader->GetOutput()->GetNumberOfPoints() > 1) {
+      result.imageData = reader->GetOutput();
+      QJsonObject rprops;
+      rprops["name"] = "OMETIFFReader";
+      result.readerProperties = rprops;
+      return result;
+    }
   }
 
   // Simple VTK-readable formats — direct, no dialog.

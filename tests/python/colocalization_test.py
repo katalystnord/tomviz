@@ -40,6 +40,9 @@ def test_shared_and_unrelated(co: ModuleType) -> None:
     assert same['Chance Reaches Pearson (%)'] == 0
     kinds = out['where'].scalars('Colocalization')
     assert 100 * (kinds == 3).mean() == pytest.approx(same['Both (%)'])
+    names, colors = zip(*out['where'].metadata['labels'])
+    assert names[1:] == ('Only a', 'Only b', 'Both')
+    assert colors[1][3] < 0.2 and colors[3][3] == 1
     moved = out['moved'].columns
     peak = np.argmax(moved['Pearson'])
     assert abs(moved['Moved Along X'][peak]) < 1e-9
