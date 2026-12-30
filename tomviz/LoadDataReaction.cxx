@@ -31,6 +31,7 @@
 #include "pipeline/SourceNode.h"
 #include "pipeline/sources/ReaderSourceNode.h"
 #include "pipeline/data/VolumeData.h"
+#include "pipeline/sinks/MultiVolumeCoordinator.h"
 #include "pipeline/sinks/OutlineSink.h"
 #include "pipeline/sinks/SliceSink.h"
 #include "pipeline/sinks/VolumeSink.h"
@@ -51,6 +52,8 @@
 #include <vtkSMStringVectorProperty.h>
 #include <vtkSMViewProxy.h>
 
+#include <vtkDataArray.h>
+#include <vtkFieldData.h>
 #include <vtkImageData.h>
 #include <vtkNew.h>
 #include <vtkPointData.h>
@@ -67,7 +70,10 @@
 #include <QMessageBox>
 #include <QTimer>
 
+#include <algorithm>
+#include <array>
 #include <sstream>
+#include <vector>
 
 namespace {
 bool hasData(vtkSMProxy* reader)
@@ -107,6 +113,89 @@ bool hasData(vtkSMProxy* reader)
     return false;
   }
   return true;
+}
+
+// The range to show of the light in a scan, from a sample of the voxels. It
+// begins at the median, as half of the voxels or more are background, and ends
+// where only a few are brighter, which would leave the rest dark.
+std::array<double, 2> lightRange(vtkDataArray* array)
+{
+  const vtkIdType count = array->GetNumberOfTuples();
+  const vtkIdType step = std::max<vtkIdType>(1, count / 1000000);
+  std::vector<double> values;
+  for (vtkIdType i = 0; i < count; i += step) {
+    values.push_back(array->GetComponent(i, 0));
+  }
+  auto valueAt = [&values](double part) {
+    auto at = values.begin() + static_cast<size_t>(part * (values.size() - 1));
+    std::nth_element(values.begin(), at, values.end());
+    return *at;
+  };
+  std::array<double, 2> range = { 0, 1 };
+  if (!values.empty()) {
+    range = { valueAt(0.5), valueAt(0.999) };
+  }
+  if (range[1] <= range[0]) {
+    array->GetRange(range.data(), 0);
+  }
+  return range;
+}
+
+// A volume for each color of a microscope scan: clear where dark, and more of
+// its own color the brighter it is. Not shaded, as the light is the sample's.
+// The readers of such scans name the arrays in "channel_names" and give their
+// colors in "channel_colors". Empty for any other data.
+QList<tomviz::pipeline::VolumeSink*> createChannelVolumes(
+  tomviz::pipeline::OutputPort* port, vtkSMViewProxy* view)
+{
+  QList<tomviz::pipeline::VolumeSink*> sinks;
+  auto vol = tomviz::pipeline::getOutputData<tomviz::pipeline::VolumeDataPtr>(
+    port->node(), port->name());
+  if (!vol || !vol->isValid()) {
+    return sinks;
+  }
+  auto* fields = vol->imageData()->GetFieldData();
+  auto* names =
+    vtkStringArray::SafeDownCast(fields->GetAbstractArray("channel_names"));
+  auto* colors = fields->GetArray("channel_colors");
+  // The view draws at most so many volumes together
+  const int most = tomviz::pipeline::MultiVolumeCoordinator::kMaximumMembers;
+  if (!names || !colors || colors->GetNumberOfComponents() != 3 ||
+      colors->GetNumberOfTuples() != names->GetNumberOfValues() ||
+      names->GetNumberOfValues() < 2 || names->GetNumberOfValues() > most) {
+    return sinks;
+  }
+  auto* arrays = vol->imageData()->GetPointData();
+  for (vtkIdType i = 0; i < names->GetNumberOfValues(); ++i) {
+    int index = -1;
+    auto* array = arrays->GetArray(names->GetValue(i).c_str(), index);
+    if (!array) {
+      continue;
+    }
+    auto* sink = new tomviz::pipeline::VolumeSink();
+    sink->setLabel(QString::fromStdString(names->GetValue(i)));
+    sink->initialize(view);
+    sink->setActiveScalars(index);
+    sink->setLighting(false);
+    sink->setUseDetachedColorMap(true);
+    const auto range = lightRange(array);
+    if (auto* map = sink->colorMap()) {
+      double c[3];
+      colors->GetTuple(i, c);
+      const double points[] = { range[0], c[0] / 255, c[1] / 255, c[2] / 255,
+                                range[1], c[0] / 255, c[1] / 255, c[2] / 255 };
+      vtkSMPropertyHelper(map, "ColorSpace").Set(0); // RGB
+      vtkSMPropertyHelper(map, "RGBPoints").Set(points, 8);
+      map->UpdateVTKObjects();
+    }
+    if (auto* map = sink->opacityMap()) {
+      const double points[] = { range[0], 0, 0.5, 0, range[1], 1, 0.5, 0 };
+      vtkSMPropertyHelper(map, "Points").Set(points, 8);
+      map->UpdateVTKObjects();
+    }
+    sinks << sink;
+  }
+  return sinks;
 }
 
 void applyDefaultColorMapPreset(tomviz::pipeline::OutputPort* port)
@@ -567,11 +656,17 @@ void LoadDataReaction::completeSourceSetup(pipeline::SourceNode* source,
       pip->addNode(slice);
       pip->createLink(group->outputPorts()[0], slice->inputPorts()[0]);
     } else {
-      auto* volume = new pipeline::VolumeSink();
-      volume->setLabel("Volume");
-      volume->initialize(view);
-      pip->addNode(volume);
-      pip->createLink(group->outputPorts()[0], volume->inputPorts()[0]);
+      auto volumes = createChannelVolumes(source->outputPorts()[0], view);
+      if (volumes.isEmpty()) {
+        auto* volume = new pipeline::VolumeSink();
+        volume->setLabel("Volume");
+        volume->initialize(view);
+        volumes << volume;
+      }
+      for (auto* volume : volumes) {
+        pip->addNode(volume);
+        pip->createLink(group->outputPorts()[0], volume->inputPorts()[0]);
+      }
     }
   }
 }
