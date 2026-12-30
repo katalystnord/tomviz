@@ -135,6 +135,14 @@ void DataTransformMenu::buildTransforms()
   auto lostContactMaskAction =
     ultrasound->addAction("Lost Contact Mask");
 
+  // === Slice by slice submenu ===
+  QMenu* slices = menu->addMenu("Slice by Slice (FIB-SEM)");
+  auto alignSlicesAction = slices->addAction("Align Slices");
+  auto evenOutShadingAction = slices->addAction("Even Out Shading");
+  auto correctViewingAngleAction =
+    slices->addAction("Correct Viewing Angle");
+  auto makeVoxelsCubicAction = slices->addAction("Make Voxels Cubic");
+
   // === Confocal submenu ===
   QMenu* confocal = menu->addMenu("Confocal");
   auto correctFadingAction = confocal->addAction("Correct Fading");
@@ -319,6 +327,22 @@ void DataTransformMenu::buildTransforms()
     fretAction, "FRET Efficiency",
     readInPythonScript("FRETEfficiency"),
     readInJSONDescription("FRETEfficiency"));
+  new AddPythonTransformReaction(
+    alignSlicesAction, "Align Slices",
+    readInPythonScript("AlignSlices"),
+    readInJSONDescription("AlignSlices"));
+  new AddPythonTransformReaction(
+    evenOutShadingAction, "Even Out Shading",
+    readInPythonScript("EvenOutShading"),
+    readInJSONDescription("EvenOutShading"));
+  new AddPythonTransformReaction(
+    correctViewingAngleAction, "Correct Viewing Angle",
+    readInPythonScript("CorrectViewingAngle"),
+    readInJSONDescription("CorrectViewingAngle"));
+  new AddPythonTransformReaction(
+    makeVoxelsCubicAction, "Make Voxels Cubic",
+    readInPythonScript("MakeVoxelsCubic"),
+    readInJSONDescription("MakeVoxelsCubic"));
   new AddPythonTransformReaction(correctFadingAction, "Correct Fading",
                                  readInPythonScript("CorrectFading"),
                                  readInJSONDescription("CorrectFading"));

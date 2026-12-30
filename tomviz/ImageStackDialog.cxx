@@ -11,6 +11,7 @@
 #include <QDropEvent>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QImageReader>
 #include <QMimeData>
 #include <QRegExp>
 
@@ -27,6 +28,19 @@ extern "C" {
 }
 
 namespace tomviz {
+
+namespace {
+
+bool isTiff(const QString& file)
+{
+  return file.endsWith(".tif", Qt::CaseInsensitive) ||
+         file.endsWith(".tiff", Qt::CaseInsensitive);
+}
+
+/// What the names of the images of a stack end with
+const char* const Endings = "(\\.(tif|tiff|png|jpg|jpeg))$";
+
+} // namespace
 
 ImageStackDialog::ImageStackDialog(QWidget* parent)
   : QDialog(parent), m_ui(new Ui::ImageStackDialog)
@@ -103,6 +117,8 @@ void ImageStackDialog::setStackType(pipeline::PortType stackType)
   if (m_stackType != stackType) {
     m_stackType = stackType;
     emit stackTypeChanged(m_stackType);
+    m_ui->sliceSpacing->setEnabled(m_stackType !=
+                                   pipeline::PortType::TiltSeries);
     m_ui->stackTypeCombo->setCurrentIndex(
       m_stackType == pipeline::PortType::TiltSeries ? 1 : 0);
   }
@@ -126,7 +142,10 @@ void ImageStackDialog::onCheckSizesClick()
 void ImageStackDialog::openFileDialog(int mode)
 {
   QStringList filters;
-  filters << "TIFF Image files (*.tiff *.tif)";
+  filters << "Images (*.tiff *.tif *.png *.jpg *.jpeg)"
+          << "TIFF Image files (*.tiff *.tif)"
+          << "PNG Image files (*.png)"
+          << "JPEG Image files (*.jpg *.jpeg)";
 
   QFileDialog dialog(this);
   if (mode == QFileDialog::ExistingFiles) {
@@ -160,8 +179,14 @@ void ImageStackDialog::processDirectory(const QString& path)
 void ImageStackDialog::processFiles(const QStringList& fileNames)
 {
   QStringList fNames;
+  const QRegExp isImage(QString("^.*") + Endings, Qt::CaseInsensitive);
   foreach (auto file, fileNames) {
-    if (file.endsWith(".tif") || file.endsWith(".tiff")) {
+    // One reader reads them all, so they are all of the kind of the first
+    if (isImage.exactMatch(file) &&
+        (fNames.isEmpty() || isTiff(file) == isTiff(fNames[0])) &&
+        (fNames.isEmpty() || isTiff(file) ||
+         QFileInfo(file).suffix().left(2).toLower() ==
+           QFileInfo(fNames[0]).suffix().left(2).toLower())) {
       fNames << file;
     }
   }
@@ -222,7 +247,7 @@ void ImageStackDialog::checkStackSizes(QList<ImageInfo>& summary)
   // check consistency
   if (summary.size() > 0) {
     const auto m = summary[0].m;
-    const auto n = summary[1].n;
+    const auto n = summary[0].n;
     for (auto i = 0; i < summary.size(); ++i) {
       if (summary[i].m == m && summary[i].n == n) {
         summary[i].consistent = true;
@@ -241,6 +266,12 @@ void ImageStackDialog::getImageSize(QStringList fileNames, int iThread,
 {
   TIFFSetWarningHandler(nullptr);
   for (auto i = iThread; i < fileNames.size(); i += nThreads) {
+    if (!isTiff(fileNames[i])) {
+      const auto size = QImageReader(fileNames[i]).size();
+      (*summary)[i].m = size.width();
+      (*summary)[i].n = size.height();
+      continue;
+    }
     uint32_t w = -1;
     uint32_t h = -1;
     TIFF* tif = TIFFOpen(fileNames[i].toLatin1().data(), "r");
@@ -263,7 +294,8 @@ bool ImageStackDialog::detectVolume(QStringList fileNames,
   QString thePrefix;
   QString prefix;
   int num;
-  QRegExp volRegExp("^(.*[^\\d]{1})(\\d+)(\\.(tif|tiff))$");
+  QRegExp volRegExp(QString("^(.*[^\\d]{1})(\\d+)") + Endings,
+                    Qt::CaseInsensitive);
 
   for (int i = 0; i < fileNames.size(); ++i) {
     if (volRegExp.exactMatch(fileNames[i])) {
@@ -297,7 +329,8 @@ bool ImageStackDialog::detectTilt(QStringList fileNames,
   QString numStr;
   QString ext;
 
-  QRegExp tiltRegExp("^.*([p+]|[n-])?(\\d+)(\\.(tif|tiff))$");
+  QRegExp tiltRegExp(QString("^.*([p+]|[n-])?(\\d+)") + Endings,
+                     Qt::CaseInsensitive);
 
   for (int i = 0; i < fileNames.size(); ++i) {
     if (tiltRegExp.exactMatch(fileNames[i])) {
@@ -391,6 +424,14 @@ QList<ImageInfo> ImageStackDialog::getStackSummary() const
 pipeline::PortType ImageStackDialog::getStackType() const
 {
   return m_stackType;
+}
+
+QJsonArray ImageStackDialog::getSpacing() const
+{
+  const double pixel = m_ui->pixelSize->value();
+  // The images of a tilt series are not slices
+  const bool isTilt = m_stackType == pipeline::PortType::TiltSeries;
+  return { pixel, pixel, isTilt ? 0.0 : m_ui->sliceSpacing->value() };
 }
 
 void ImageStackDialog::onImageToggled(int row, bool value)

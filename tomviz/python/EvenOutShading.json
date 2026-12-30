@@ -1,0 +1,63 @@
+{
+  "name": "EvenOutShading",
+  "label": "Even Out Shading",
+  "description": "Make the same material equally bright all over the image and in all slices.\n\nIn a FIB-SEM the detector sees the deep end of the cut face less well, so the image gets darker toward the bottom, and one threshold cannot separate the materials.\n\nThe shading is found from the most common material and is taken to be the same for all slices. Leave out what is not the cut face with the area below. The table shows the shading from bottom to top.",
+  "externalCompatible": false,
+  "results": [
+    {
+      "name": "shading",
+      "label": "Shading",
+      "type": "table"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "detail",
+      "label": "Detail of the Shading",
+      "type": "enumeration",
+      "default": 1,
+      "options": [
+        {
+          "A Slope": "slope"
+        },
+        {
+          "A Curve": "curve"
+        },
+        {
+          "More Detail": "more"
+        }
+      ],
+      "description": "More detail follows the shading better, but may also even out real differences between large regions."
+    },
+    {
+      "name": "match_slices",
+      "label": "Match the Slices",
+      "type": "bool",
+      "default": true,
+      "description": "Also take out changes of brightness from slice to slice."
+    },
+    {
+      "name": "area_x",
+      "label": "Measure X From, To",
+      "type": "int",
+      "default": [0, 0],
+      "minimum": [0, 0],
+      "description": "The part of the image where the shading is measured. 0, 0 is all."
+    },
+    {
+      "name": "area_y",
+      "label": "Measure Y From, To",
+      "type": "int",
+      "default": [0, 0],
+      "minimum": [0, 0]
+    },
+    {
+      "name": "dark_level",
+      "label": "Dark Level",
+      "type": "double",
+      "default": 0.0,
+      "precision": 1,
+      "description": "The value where the detector sees nothing."
+    }
+  ]
+}
