@@ -15,10 +15,12 @@
 # micrometers. It can hold several images: the one with the most voxels is
 # read, at the first time point. The arrays channel_names and channel_colors
 # in the field data make Tomviz show each color as a volume of its own; the
-# OME-TIFF reader gives the same.
+# OME-TIFF reader gives the same. What is known of the lens goes into arrays
+# lens_*, from which the Confocal operators take their settings.
 
 import importlib
 from dataclasses import dataclass, field
+from xml.etree import ElementTree
 
 import numpy as np
 
@@ -26,7 +28,8 @@ from tomviz.io import FileType, IOBase, Reader
 
 import tomviz.internal_utils
 
-from vtk import vtkImageData, vtkStringArray, vtkUnsignedCharArray
+from vtk import (vtkDoubleArray, vtkImageData, vtkStringArray,
+                 vtkUnsignedCharArray)
 
 # For colors the file does not tell apart
 _COLORS = ((0, 114, 255), (0, 255, 0), (255, 0, 0),
@@ -47,6 +50,9 @@ class Scan:
     spacing: dict[str, float]
     names: list[str] = field(default_factory=list)
     colors: list[tuple[int, int, int] | None] = field(default_factory=list)
+    # na, index and pinhole (in Airy units): one value; excitation and
+    # emission, in nanometers: one for each color
+    lens: dict[str, list[float]] = field(default_factory=dict)
 
 
 def _spacing(image) -> dict[str, float]:
@@ -70,22 +76,81 @@ def _hex(color: str | None) -> tuple[int, int, int] | None:
     return tuple(bytes.fromhex(text)) if len(text) == 6 else None
 
 
+def _numbers(values) -> list[float]:
+    """The values as numbers, or nothing if one of them is not known."""
+    try:
+        out = [float(value) for value in values]
+    except (TypeError, ValueError):
+        return []
+    return out if all(0 < value < 1e5 for value in out) else []
+
+
+def _only(values) -> list[float]:
+    """The one number that all the values are, or nothing."""
+    found = _numbers(set(values))
+    return found if len(found) == 1 else []
+
+
+def _leica_light(root, count: int) -> tuple[list[float], list[float]]:
+    """The laser and the middle of the band of each detector in use. A laser
+    makes light of longer waves than its own."""
+    bands, used = {}, []
+    for band in root.iter('MultiBand'):
+        bands.setdefault(band.get('Channel'), [
+            float(band.get('TargetWaveLengthBegin', 0)),
+            float(band.get('TargetWaveLengthEnd', 0))])
+    for detector in root.iter('Detector'):
+        channel = detector.get('Channel')
+        if detector.get('IsActive') == '1' and channel in bands and (
+                channel not in used):
+            used.append(channel)
+    lasers = {float(line.get('LaserLine', 0))
+              for line in root.iter('LaserLineSetting')
+              if float(line.get('IntensityDev', 0)) > 0}
+    if len(used) != count:
+        return [], []
+    return (_numbers(max((laser for laser in lasers if laser < bands[c][0]),
+                         default=None) for c in used),
+            _numbers(sum(bands[c]) / 2 for c in used))
+
+
 def _read_czi(module, path: str) -> Scan:
     with module.CziFile(path) as f:
         image = max(f.scenes.values(), key=lambda scene: scene.size)
         channels = image.channels or {}
+        root = ElementTree.fromstring(f.metadata() or '<none/>')
         return Scan(image.asarray(), tuple(image.dims), _spacing(image),
                     list(channels),
-                    [_hex(c.get('Color')) for c in channels.values()])
+                    [_hex(c.get('Color')) for c in channels.values()],
+                    {'na': _only(e.text for e in root.iter('LensNA')),
+                     'index': _only(e.text for s in root.iter(
+                         'ObjectiveSettings') for e in s.iter(
+                             'RefractiveIndex')),
+                     'pinhole': _only(e.text for e in root.iter(
+                         'PinholeSizeAiry')),
+                     'excitation': _numbers(c.get('ExcitationWavelength')
+                                            for c in channels.values()),
+                     'emission': _numbers(c.get('EmissionWavelength')
+                                          for c in channels.values())})
 
 
 def _read_lif(module, path: str) -> Scan:
     with module.LifFile(path) as f:
         image = max(f.images, key=lambda image: image.size)
-        found = [e.get('LUTName', '')
-                 for e in image.xml_element.iter('ChannelDescription')]
+        root = image.xml_element
+        found = [e.get('LUTName', '') for e in root.iter('ChannelDescription')]
+
+        def setting(name: str) -> list[float]:
+            return _only(e.get(name) for e in root.iter(
+                'ATLConfocalSettingDefinition') if e.get(name))
+
+        excitation, emission = _leica_light(root, len(found))
         return Scan(image.asarray(), tuple(image.dims), _spacing(image), [],
-                    [_NAMED.get(name.lower()) for name in found])
+                    [_NAMED.get(name.lower()) for name in found],
+                    {'na': setting('NumericalAperture'),
+                     'index': setting('RefractionIndex'),
+                     'pinhole': setting('PinholeAiry'),
+                     'excitation': excitation, 'emission': emission})
 
 
 def _read_oir(module, path: str) -> Scan:
@@ -97,11 +162,20 @@ def _read_oir(module, path: str) -> Scan:
 def _read_nd2(module, path: str) -> Scan:
     with module.ND2File(path) as f:
         size = f.voxel_size()
-        channels = [c.channel for c in f.metadata.channels or []]
+        found = f.metadata.channels or []
+        channels = [c.channel for c in found]
         return Scan(f.asarray(), tuple(f.sizes),
                     {'X': size.x, 'Y': size.y, 'Z': size.z},
                     [c.name for c in channels],
-                    [(c.color.r, c.color.g, c.color.b) for c in channels])
+                    [(c.color.r, c.color.g, c.color.b) for c in channels],
+                    {'na': _only(c.microscope.objectiveNumericalAperture
+                                 for c in found),
+                     'index': _only(c.microscope.immersionRefractiveIndex
+                                    for c in found),
+                     'excitation': _numbers(c.excitationLambdaNm
+                                            for c in channels),
+                     'emission': _numbers(c.emissionLambdaNm
+                                          for c in channels)})
 
 
 def _oib_number(value) -> float:
@@ -129,7 +203,10 @@ def _read_oib(module, path: str) -> Scan:
                     for i in range(f.shape[f.axes.index('C')]
                                    if 'C' in f.axes else 1)]
         return Scan(f.asarray(), tuple(f.axes), spacing,
-                    [str(c.get('DyeName') or '') for c in channels])
+                    [str(c.get('DyeName') or '') for c in channels], [],
+                    {kind.lower(): _numbers(c.get(f'{kind}Wavelength')
+                                            for c in channels)
+                     for kind in ('Excitation', 'Emission')})
 
 
 _PACKAGES = {'czi': ('czifile', _read_czi), 'lif': ('liffile', _read_lif),
@@ -197,6 +274,14 @@ def to_image(scan: Scan) -> vtkImageData:
     for _ in range(3):
         units.InsertNextValue('um')
     image.GetFieldData().AddArray(units)
+    for kind, values in scan.lens.items():
+        if len(values) == (len(arrays) if kind in ('excitation', 'emission')
+                           else 1):
+            array = vtkDoubleArray()
+            array.SetName(f'lens_{kind}')
+            for value in values:
+                array.InsertNextValue(value)
+            image.GetFieldData().AddArray(array)
     if len(arrays) > 1:
         labels = vtkStringArray()
         labels.SetName('channel_names')

@@ -16,6 +16,7 @@ from typing import Callable
 
 import numpy as np
 import scipy.fft
+import scipy.ndimage
 import scipy.special
 
 Progress = Callable[[float], None]
@@ -218,14 +219,24 @@ def blur_widths(shape: tuple[int, int, int],
     return _width(across) * fine, _width(along) * fine
 
 
+def _bend(a: np.ndarray) -> np.ndarray:
+    """The divergence of the direction of the gradient: below zero on specks
+    and ridges, above it in dips."""
+    steps = [np.diff(a, axis=k, append=a.take([-1], k)) for k in range(3)]
+    size = np.sqrt(sum(s * s for s in steps) + (1e-3 * a.max()) ** 2)
+    return sum(np.diff(s / size, axis=k, prepend=0)
+               for k, s in enumerate(steps))
+
+
 def sharpen(a: np.ndarray, spacing: tuple[float, float, float],
             lens: tuple[float, float, float, float, float],
-            iterations: int, background: float,
+            iterations: int, background: float, smoothness: float = 0.0,
             progress: Progress | None = None,
             canceled: Callable[[], bool] = lambda: False) -> np.ndarray:
     """Richardson-Lucy deconvolution: the light that, blurred by the lens,
     most likely gave this scan, for noise that is a count of photons. lens is
-    what blur() takes after the spacing."""
+    what blur() takes after the spacing. smoothness holds back the grain that
+    noise turns into, by total variation (Dey et al. 2006)."""
     # Room for the blur, so that light does not come in from the far side
     across, along = blur_widths(a.shape, spacing, *lens)
     margins = [int(np.ceil(1.5 * w / s)) if n > 1 else 0
@@ -255,7 +266,56 @@ def sharpen(a: np.ndarray, spacing: tuple[float, float, float],
             break
         ratio = np.zeros(shape, np.float32)
         ratio[inside] = scan / np.maximum(blurred(guess)[inside], floor)
-        guess *= np.maximum(blurred(ratio), 0) / caught
+        change = np.maximum(blurred(ratio), 0)
+        if smoothness > 0:
+            change /= np.maximum(caught - smoothness * _bend(guess), 0.1)
+        else:
+            change /= caught
+        guess *= change
         if progress is not None:
             progress((i + 1) / iterations)
     return np.asfortranarray(guess[inside] + np.float32(background))
+
+
+# Sharpening without the lens
+
+# How much of the strength each layer of detail gets, finest first. The finest
+# is mostly noise.
+_LAYERS = (1.0, 3.0, 1.0)
+
+
+def _smooth(a: np.ndarray, layer: int) -> np.ndarray:
+    kernel = np.zeros(4 * 2 ** layer + 1, np.float32)
+    kernel[::2 ** layer] = np.array([1, 4, 6, 4, 1]) / 16
+    for axis in range(3):
+        a = scipy.ndimage.correlate1d(a, kernel, axis, mode='nearest')
+    return a
+
+
+def sharpen_wavelet(a: np.ndarray, strength: float, noise: float,
+                    progress: Progress | None = None,
+                    canceled: Callable[[], bool] = lambda: False,
+                    ) -> np.ndarray:
+    """Split the scan into layers of finer and coarser detail (the starlet
+    wavelet, Starck et al. 2007), leave out what is below noise times the
+    noise of its layer, and amplify the rest."""
+    rest = np.asfortranarray(a, np.float32)
+    lowest = float(rest.min())
+    out = np.zeros_like(rest)
+    for layer, share in enumerate(_LAYERS):
+        if canceled():
+            break
+        smoother = _smooth(rest, layer)
+        detail = rest - smoother
+        rest = smoother
+        # Voxels without any light have no noise to measure
+        sample = np.abs(detail[::2, ::2, ::2])
+        sample = sample[sample > 0]
+        if noise > 0 and sample.size:
+            limit = noise * float(np.median(sample)) / 0.6745
+            detail[np.abs(detail) < limit] = 0
+        out += (1 + strength * share) * detail
+        if progress is not None:
+            progress((layer + 1) / len(_LAYERS))
+    out += rest
+    return np.maximum(out, lowest, out=out)

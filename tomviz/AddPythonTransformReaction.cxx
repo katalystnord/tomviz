@@ -8,11 +8,18 @@
 #include "TransformUtils.h"
 
 #include "pipeline/InputPort.h"
+#include "pipeline/Link.h"
 #include "pipeline/OutputPort.h"
 #include "pipeline/Pipeline.h"
+#include "pipeline/PortUtils.h"
 #include "pipeline/TransformNode.h"
+#include "pipeline/data/VolumeData.h"
 #include "pipeline/transforms/LegacyPythonTransform.h"
 #include "pipeline/transforms/PythonTransform.h"
+
+#include <vtkDataArray.h>
+#include <vtkFieldData.h>
+#include <vtkImageData.h>
 
 #include <QApplication>
 #include <QEvent>
@@ -92,6 +99,61 @@ pipeline::TransformNode* makePythonTransform(
   }
   return configurePythonTransform(
     new pipeline::LegacyPythonTransform(), label, script, json, arguments);
+}
+
+/// Start the parameters whose description names a "fieldData" array with what
+/// the reader of the file stored there, such as the lens of a microscope. An
+/// array has one value, or one for each color. Where the colors differ, a
+/// parameter that can be 0 becomes 0, which means "that of each color", and
+/// another one gets the value of the first color.
+void takeParametersFromData(pipeline::TransformNode* transform,
+                            const QString& json)
+{
+  auto* node = dynamic_cast<pipeline::LegacyPythonTransform*>(transform);
+  if (!node || !json.contains(QLatin1String("\"fieldData\""))) {
+    return;
+  }
+  auto& active = ActiveObjects::instance();
+  auto* link = active.activeLink();
+  auto* port =
+    link && dynamic_cast<pipeline::TransformNode*>(link->to()->node())
+      ? link->from()
+      : active.activeTipOutputPort();
+  if (!port || !port->hasData() || !pipeline::isVolumeType(port->type())) {
+    return;
+  }
+  auto volume = pipeline::getOutputData<pipeline::VolumeDataPtr>(
+    port->node(), port->name());
+  if (!volume || !volume->isValid()) {
+    return;
+  }
+  auto* fields = volume->imageData()->GetFieldData();
+  const auto parameters = QJsonDocument::fromJson(json.toUtf8())
+                            .object()
+                            .value(QStringLiteral("parameters"))
+                            .toArray();
+  for (const auto& entry : parameters) {
+    const auto parameter = entry.toObject();
+    const auto name = parameter.value(QStringLiteral("fieldData")).toString();
+    auto* array =
+      name.isEmpty() ? nullptr : fields->GetArray(name.toUtf8().constData());
+    if (!array || array->GetNumberOfTuples() < 1) {
+      continue;
+    }
+    double value = array->GetComponent(0, 0);
+    double range[2];
+    array->GetRange(range, 0);
+    const double minimum =
+      parameter.value(QStringLiteral("minimum")).toDouble(value);
+    if (range[0] != range[1] && minimum == 0) {
+      value = 0;
+    }
+    if (value >= minimum &&
+        value <= parameter.value(QStringLiteral("maximum")).toDouble(value)) {
+      node->setParameter(parameter.value(QStringLiteral("name")).toString(),
+                         value);
+    }
+  }
 }
 
 } // namespace
@@ -221,6 +283,7 @@ void AddPythonTransformReaction::addExpression(DataSource*)
   if (!transform) {
     return;
   }
+  takeParametersFromData(transform, jsonSource);
   insertTransformIntoPipeline(transform);
 }
 

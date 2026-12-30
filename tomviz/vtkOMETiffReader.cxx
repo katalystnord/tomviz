@@ -5,6 +5,7 @@
 
 #include "vtkDataArray.h"
 #include "vtkErrorCode.h"
+#include "vtkDoubleArray.h"
 #include "vtkFieldData.h"
 #include "vtkImageData.h"
 #include "vtkNew.h"
@@ -195,9 +196,13 @@ public:
     std::array<unsigned char, 3> Color;
   };
   std::vector<Channel> Channels;
+  // What is known of the lens: the name of a field data array, and one value
+  // or one for each channel
+  std::vector<std::pair<std::string, std::vector<double>>> Lens;
   // The page each slice of each color is on, [channel][z]
   std::vector<std::vector<unsigned int>> Pages;
   bool ReadChannels(const pugi::xml_node& pixels);
+  void ReadLens(const pugi::xml_node& pixels);
   bool FindPages(const pugi::xml_node& pixels);
   static void ErrorHandler(const char* module, const char* fmt, va_list ap);
 };
@@ -278,6 +283,7 @@ void vtkOMETiffReader::vtkOMETiffReaderInternal::Clean()
   this->OmeSizeC = 0;
   this->OmeDimOrder = "";
   this->Channels.clear();
+  this->Lens.clear();
   this->Pages.clear();
   this->OmePhysicalPixelSize[0] = this->OmePhysicalPixelSize[1] =
     this->OmePhysicalPixelSize[2] = 1;
@@ -415,6 +421,7 @@ bool vtkOMETiffReader::vtkOMETiffReaderInternal::Initialize()
       }
       this->OmeDimOrder = pixelNode.attribute("DimensionOrder").as_string();
       this->OmeBigEndian = pixelNode.attribute("BigEndian").as_bool();
+      this->ReadLens(pixelNode);
       if (!this->ReadChannels(pixelNode) || !this->FindPages(pixelNode)) {
         return false;
       }
@@ -465,6 +472,48 @@ bool vtkOMETiffReader::vtkOMETiffReaderInternal::Initialize()
   }
 
   return true;
+}
+
+//----------------------------------------------------------------------------
+void vtkOMETiffReader::vtkOMETiffReaderInternal::ReadLens(
+  const pugi::xml_node& pixels)
+{
+  const auto image = pixels.parent();
+  const auto settings = image.child("ObjectiveSettings");
+  this->Lens.clear();
+  const double index = settings.attribute("RefractiveIndex").as_double();
+  if (index >= 1) {
+    this->Lens.push_back({ "lens_index", { index } });
+  }
+  const auto id = settings.attribute("ID");
+  for (const auto& instrument : image.parent().children("Instrument")) {
+    const auto objective =
+      instrument.find_child_by_attribute("Objective", "ID", id.value());
+    const double na = objective.attribute("LensNA").as_double();
+    if (id && na > 0) {
+      this->Lens.push_back({ "lens_na", { na } });
+      break;
+    }
+  }
+  // In nanometers unless stated otherwise; used if known for every color
+  for (const std::string kind : { "Excitation", "Emission" }) {
+    std::vector<double> waves;
+    size_t channels = 0;
+    for (const auto& channel : pixels.children("Channel")) {
+      ++channels;
+      const std::string name = kind + "Wavelength";
+      const std::string unit =
+        channel.attribute((name + "Unit").c_str()).as_string("nm");
+      const double wave = channel.attribute(name.c_str()).as_double();
+      if (wave > 0 && unit == "nm") {
+        waves.push_back(wave);
+      }
+    }
+    if (channels > 0 && waves.size() == channels) {
+      this->Lens.push_back(
+        { kind == "Emission" ? "lens_emission" : "lens_excitation", waves });
+    }
+  }
 }
 
 //-------------------------------------------------------------------------
@@ -824,6 +873,7 @@ void vtkOMETiffReader::ExecuteDataWithInformation(vtkDataObject *output,
 
   // Reading closes the file, which forgets these
   const auto channels = this->InternalImage->Channels;
+  const auto lens = this->InternalImage->Lens;
   vtkSmartPointer<vtkFieldData> fd = data->GetFieldData();
   if (!fd) {
     fd = vtkSmartPointer<vtkFieldData>::New();
@@ -863,6 +913,15 @@ void vtkOMETiffReader::ExecuteDataWithInformation(vtkDataObject *output,
     }
   }
   this->InternalImage->Clean();
+
+  for (const auto& known : lens) {
+    vtkNew<vtkDoubleArray> values;
+    values->SetName(known.first.c_str());
+    for (double value : known.second) {
+      values->InsertNextValue(value);
+    }
+    fd->AddArray(values);
+  }
 
   if (channels.size() > 1) {
     vtkNew<vtkStringArray> names;

@@ -104,6 +104,22 @@ def _set_field_array(image, name, values, vtk_type):
     fd.AddArray(vtkarray)
 
 
+def _lens(image):
+    """What the reader of a microscope file knew of the lens, from the field
+    data arrays lens_*: one value, or one for each of the colors in names."""
+    fd = image.GetFieldData()
+    lens = {}
+    for i in range(fd.GetNumberOfArrays()):
+        name = fd.GetArrayName(i) or ''
+        if name.startswith('lens_') and fd.GetArray(i) is not None:
+            lens[name[5:]] = np_s.vtk_to_numpy(fd.GetArray(i)).tolist()
+    names = fd.GetAbstractArray('channel_names')
+    if lens and names is not None:
+        lens['names'] = [names.GetValue(i)
+                         for i in range(names.GetNumberOfValues())]
+    return lens
+
+
 def wrap_vtk_image(image, legacy=False):
     """Wrap a vtkImageData in a library Dataset (or LegacyDataset for
     v1 operator scripts). Arrays are numpy views over the VTK buffers;
@@ -125,6 +141,10 @@ def wrap_vtk_image(image, legacy=False):
     scan_ids = _field_array(image, 'scan_ids')
     if scan_ids is not None:
         dataset.scan_ids = np.array(scan_ids)
+
+    lens = _lens(image)
+    if lens:
+        dataset.metadata = dict(dataset.metadata, lens=lens)
 
     _set_backing(dataset, image)
     return dataset

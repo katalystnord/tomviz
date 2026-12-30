@@ -140,6 +140,7 @@ void DataTransformMenu::buildTransforms()
   auto correctFadingAction = confocal->addAction("Correct Fading");
   auto correctDepthScaleAction = confocal->addAction("Correct Depth Scale");
   auto sharpenConfocalAction = confocal->addAction("Sharpen (Deconvolution)");
+  auto sharpenWaveletAction = confocal->addAction("Sharpen (Wavelet)");
 
   // === Metrics & Spectral submenu ===
   QMenu* metrics = menu->addMenu("Metrics && Spectral");
@@ -317,6 +318,10 @@ void DataTransformMenu::buildTransforms()
     sharpenConfocalAction, "Sharpen (Deconvolution)",
     readInPythonScript("SharpenConfocal"),
     readInJSONDescription("SharpenConfocal"));
+  new AddPythonTransformReaction(
+    sharpenWaveletAction, "Sharpen (Wavelet)",
+    readInPythonScript("SharpenWavelet"),
+    readInJSONDescription("SharpenWavelet"));
 
   new AddPythonTransformReaction(
     levelSurfaceAction, "Level Surface",

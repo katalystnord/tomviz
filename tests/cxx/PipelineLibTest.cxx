@@ -1208,6 +1208,35 @@ TEST_F(PipelineLibTest, VolumeDataPercentile)
   EXPECT_NEAR(vol.scalarPercentile(0.8), 800.0, 2.0);
 }
 
+TEST_F(PipelineLibTest, VolumeDataColorMapRangeLeavesOutStrays)
+{
+  // Two million voxels holding 0..999, and one that is far brighter
+  vtkNew<vtkImageData> image;
+  image->SetDimensions(200, 100, 100);
+  image->AllocateScalars(VTK_FLOAT, 1);
+  auto* values = static_cast<float*>(image->GetScalarPointer());
+  const int count = 2000000;
+  for (int i = 0; i < count; ++i) {
+    values[i] = static_cast<float>(i % 1000);
+  }
+  VolumeData vol;
+  vol.setImageData(image);
+  EXPECT_EQ(vol.colorMapRange()[1], 999.0);
+
+  values[5] = 100000.0f;
+  image->GetPointData()->GetScalars()->Modified();
+  EXPECT_EQ(vol.scalarRange()[1], 100000.0);
+  EXPECT_EQ(vol.colorMapRange()[0], 0.0);
+  EXPECT_NEAR(vol.colorMapRange()[1], 1000.0, 100.0);
+
+  // A small object is not a few strays
+  for (int i = 0; i < 30; ++i) {
+    values[i] = 100000.0f;
+  }
+  image->GetPointData()->GetScalars()->Modified();
+  EXPECT_EQ(vol.colorMapRange()[1], 100000.0);
+}
+
 // --- SphereSource tests ---
 
 TEST_F(PipelineLibTest, SphereSourceGeneratesVolume)

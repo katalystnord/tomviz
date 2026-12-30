@@ -1,0 +1,36 @@
+{
+  "name": "SharpenWavelet",
+  "label": "Sharpen (Wavelet)",
+  "description": "Bring out fine detail without knowing the lens: split the scan into layers of finer and coarser detail, leave out the noise, and amplify the rest. This is for looking and for finding objects. It changes the brightness of fine detail, so do not measure brightness or compare colors on the result; Sharpen (Deconvolution) stays closer to the light that was there.",
+  "externalCompatible": false,
+  "apply_to_each_array": false,
+  "parameters": [
+    {
+      "name": "selected_scalars",
+      "label": "Colors",
+      "type": "select_scalars"
+    },
+    {
+      "name": "strength",
+      "label": "Strength",
+      "type": "double",
+      "default": 0.5,
+      "description": "How much fine detail is amplified. For 0, only the noise is reduced.",
+      "minimum": 0.0,
+      "maximum": 5.0,
+      "precision": 2
+    },
+    {
+      "name": "noise",
+      "label": "Noise Level",
+      "type": "double",
+      "default": 3.0,
+      "description": "Detail weaker than this many times the noise is left out. Higher is smoother, and loses faint detail.",
+      "minimum": 0.0,
+      "maximum": 20.0,
+      "precision": 1
+    }
+  ],
+  "inputType": "ImageData",
+  "outputType": "ImageData"
+}

@@ -542,6 +542,7 @@ set(python_files
   CorrectFading.py
   CorrectDepthScale.py
   SharpenConfocal.py
+  SharpenWavelet.py
   MatchPasses.py
   GateMap.py
   DepthGain.py
@@ -682,6 +683,7 @@ set(json_files
   CorrectFading.json
   CorrectDepthScale.json
   SharpenConfocal.json
+  SharpenWavelet.json
   MatchPasses.json
   GateMap.json
   DepthGain.json

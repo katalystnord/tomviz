@@ -1,6 +1,10 @@
 /* This source file is part of the Tomviz project, https://tomviz.org/.
    It is released under the 3-Clause BSD License, see "LICENSE". */
 
+// Before Qt, whose "emit" these use as a name
+#include <vtkSMPThreadLocal.h>
+#include <vtkSMPTools.h>
+
 #include "VolumeData.h"
 
 #include "ComputeHistogram.h"
@@ -32,6 +36,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <numeric>
 
 
 namespace tomviz {
@@ -332,12 +338,81 @@ double VolumeData::thresholdSeed() const
   return result;
 }
 
+namespace {
+/// Narrow @a range to where the data is when a few stray values, at most one
+/// voxel in a million, stretch it: the color map would be spent on them and
+/// leave the rest dark. An end moves only if that is a quarter of the range or
+/// more. Data of less than a million voxels keeps its range.
+template <typename T>
+void LeaveOutStrays(const T* values, vtkIdType count,
+                    std::array<double, 2>& range)
+{
+  constexpr int kBins = 1024;
+  const vtkIdType strays = count / 1000000;
+  const double low = range[0];
+  const double size = range[1] - range[0];
+  if (strays < 1 || !(size > 0) || !std::isfinite(size)) {
+    return;
+  }
+  using Counts = std::array<vtkIdType, kBins>;
+  vtkSMPThreadLocal<Counts> parts(Counts{});
+  vtkSMPTools::For(0, count, [&](vtkIdType begin, vtkIdType end) {
+    auto& part = parts.Local();
+    for (vtkIdType i = begin; i < end; ++i) {
+      const double at = (static_cast<double>(values[i]) - low) / size;
+      if (at >= 0 && at <= 1) { // not for NaN and infinity
+        ++part[std::min(kBins - 1, static_cast<int>(at * kBins))];
+      }
+    }
+  });
+  Counts counts{};
+  for (const auto& part : parts) {
+    for (int i = 0; i < kBins; ++i) {
+      counts[i] += part[i];
+    }
+  }
+  if (std::accumulate(counts.begin(), counts.end(), vtkIdType(0)) <=
+      2 * strays) {
+    return; // hardly any numbers
+  }
+  int first = 0;
+  for (vtkIdType n = counts[0]; n <= strays; n += counts[++first]) {
+  }
+  int last = kBins - 1;
+  for (vtkIdType n = counts[last]; n <= strays; n += counts[--last]) {
+  }
+  if (first >= kBins / 4) {
+    range[0] = low + size * first / kBins;
+  }
+  if (kBins - 1 - last >= kBins / 4) {
+    range[1] = low + size * (last + 1) / kBins;
+  }
+}
+} // namespace
+
 std::array<double, 2> VolumeData::colorMapRange() const
 {
-  if (m_timeSteps.isEmpty()) {
+  if (!m_timeSteps.isEmpty()) {
+    return m_timeSeriesRange;
+  }
+  auto* s = scalars();
+  if (!s || s->GetNumberOfComponents() != 1) {
     return scalarRange();
   }
-  return m_timeSeriesRange;
+  // Counting takes a pass over the data, and the range is asked for often
+  if (s != m_rangeOf || s->GetMTime() != m_rangeTime) {
+    m_rangeOf = s;
+    m_rangeTime = s->GetMTime();
+    m_rangeWithoutStrays = scalarRange();
+    switch (s->GetDataType()) {
+      vtkTemplateMacro(LeaveOutStrays(
+        static_cast<VTK_TT*>(s->GetVoidPointer(0)), s->GetNumberOfTuples(),
+        m_rangeWithoutStrays));
+      default:
+        break;
+    }
+  }
+  return m_rangeWithoutStrays;
 }
 
 QString VolumeData::label() const

@@ -13,7 +13,8 @@
       "description": "Of the lens; it is written on it after the magnification, such as 63x/1.4.",
       "minimum": 0.01,
       "maximum": 1.7,
-      "precision": 3
+      "precision": 3,
+      "fieldData": "lens_na"
     },
     {
       "name": "lens_index",
@@ -23,7 +24,8 @@
       "description": "Of what is between the lens and the cover glass: 1 for air, 1.33 for water, 1.47 for glycerol, 1.518 for oil.",
       "minimum": 1.0,
       "maximum": 2.0,
-      "precision": 4
+      "precision": 4,
+      "fieldData": "lens_index"
     },
     {
       "name": "sample_index",
@@ -43,7 +45,8 @@
       "description": "Of the light the sample gives.",
       "minimum": 100.0,
       "maximum": 5000.0,
-      "precision": 1
+      "precision": 1,
+      "fieldData": "lens_emission"
     },
     {
       "name": "glass_slice",

@@ -273,6 +273,10 @@ private:
   /// Union of every time step's scalar range, recomputed by setTimeSteps.
   /// Only meaningful while m_timeSteps is non-empty.
   std::array<double, 2> m_timeSeriesRange = { 0.0, 0.0 };
+  // What colorMapRange() last counted, and of which array
+  mutable const void* m_rangeOf = nullptr;
+  mutable unsigned long long m_rangeTime = 0;
+  mutable std::array<double, 2> m_rangeWithoutStrays = { 0.0, 0.0 };
   /// Maps the current display name of each scalar array to the name it
   /// had when the array was first added (usually the on-disk name from
   /// the file or the name assigned by a Python operator). renameScalarArray

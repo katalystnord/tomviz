@@ -10,6 +10,7 @@ import inspect
 import json
 import os
 import traceback
+import warnings
 
 
 # Generic operator-runtime helpers now live in the standalone
@@ -27,6 +28,20 @@ from tomviz_pipeline._internal import (  # noqa: F401
     find_transform_function,
     has_decorator,
 )
+
+
+_format_warning = warnings.formatwarning
+
+
+def _format_operator_warning(message, category, filename, lineno, line=None):
+    """A warning from the script of an operator is for the user: only what it
+    says, without the place in the script."""
+    if filename == '<string>' and category is UserWarning:
+        return f'Warning: {message}\n'
+    return _format_warning(message, category, filename, lineno, line)
+
+
+warnings.formatwarning = _format_operator_warning
 
 
 def in_application():

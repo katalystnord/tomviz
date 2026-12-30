@@ -80,7 +80,9 @@ std::string pixels(const char* order, int sizeC, int sizeZ, int sizeT,
 }
 
 const char* kTwoColors = "<Channel ID=\"Channel:0:0\" Name=\"Nuclei\" "
-                         "Color=\"65535\"/><Channel ID=\"Channel:0:1\"/>";
+                         "EmissionWavelength=\"461\" "
+                         "Color=\"65535\"/><Channel ID=\"Channel:0:1\" "
+                         "EmissionWavelength=\"525.5\"/>";
 
 /// The value each slice of an array is filled with
 QList<int> slices(vtkImageData* image, const char* name)
@@ -155,6 +157,16 @@ private slots:
     auto* units = vtkStringArray::SafeDownCast(
       image->GetFieldData()->GetAbstractArray("units"));
     QCOMPARE(units->GetValue(2), std::string("nm"));
+
+    // What is known of the light, for each color
+    double wave[2];
+    auto* emission = image->GetFieldData()->GetArray("lens_emission");
+    QVERIFY(emission && emission->GetNumberOfTuples() == 2);
+    emission->GetTuple(0, &wave[0]);
+    emission->GetTuple(1, &wave[1]);
+    QCOMPARE(wave[0], 461.0);
+    QCOMPARE(wave[1], 525.5);
+    QVERIFY(!image->GetFieldData()->HasArray("lens_excitation"));
 
     // 65535 is blue (0x0000ffff, RGBA)
     double color[3];

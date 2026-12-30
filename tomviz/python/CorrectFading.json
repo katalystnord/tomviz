@@ -34,6 +34,21 @@
       "description": "The gain does not rise above this.",
       "minimum": 1.0,
       "precision": 2
+    },
+    {
+      "name": "deeper",
+      "label": "Deeper into the Sample",
+      "type": "enumeration",
+      "default": 0,
+      "description": "Which way the scan goes.",
+      "options": [
+        {
+          "Later Slices": "later"
+        },
+        {
+          "Earlier Slices": "earlier"
+        }
+      ]
     }
   ],
   "inputType": "ImageData",

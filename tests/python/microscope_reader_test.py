@@ -1,5 +1,6 @@
 import sys
 from types import ModuleType, SimpleNamespace
+from xml.etree import ElementTree
 
 import numpy as np
 import pytest
@@ -45,6 +46,28 @@ def test_one_color_needs_no_channels() -> None:
     assert not image.GetFieldData().HasArray('channel_names')
 
 
+def test_lens_goes_with_the_scan() -> None:
+    from tomviz._boundary import wrap_vtk_image
+    image = to_image(Scan(np.zeros((2, 3, 4, 5), np.uint8), tuple('CZYX'), {},
+                          ['a', 'b'], [], {'na': [1.4], 'pinhole': [],
+                                           'emission': [450, 520]}))
+    assert wrap_vtk_image(image).metadata['lens'] == {
+        'na': [1.4], 'emission': [450, 520], 'names': ['a', 'b']}
+
+
+def test_leica_light() -> None:
+    root = ElementTree.fromstring(
+        '<a><LaserLineSetting LaserLine="488" IntensityDev="0"/>'
+        '<LaserLineSetting LaserLine="595" IntensityDev="5"/>'
+        '<MultiBand Channel="1" TargetWaveLengthBegin="430"/>'
+        '<MultiBand Channel="3" TargetWaveLengthBegin="604"'
+        ' TargetWaveLengthEnd="698"/>'
+        '<Detector Channel="1" IsActive="0"/>'
+        '<Detector Channel="3" IsActive="1"/></a>')
+    assert microscope._leica_light(root, 1) == ([595], [651])
+    assert microscope._leica_light(root, 2) == ([], [])
+
+
 def test_photograph_is_refused() -> None:
     with pytest.raises(ValueError, match='photograph'):
         to_image(Scan(np.zeros((4, 5, 3), np.uint8), tuple('YXS'), {}))
@@ -62,6 +85,7 @@ def test_czi(monkeypatch) -> None:
             channels={'EGFP': {'Color': '#FF00FF5B'}})
 
     class CziFile:
+        metadata = staticmethod(lambda: '<a><LensNA>1.4</LensNA></a>')
         scenes = {0: scene(2), 1: scene(6)}
 
         def __init__(self, path: str) -> None:
@@ -80,6 +104,7 @@ def test_czi(monkeypatch) -> None:
     assert image.GetDimensions() == (5, 4, 6)
     assert image.GetSpacing() == pytest.approx((0.1, 0.1, 2))
     assert image.GetPointData().GetArrayName(0) == 'EGFP'
+    assert image.GetFieldData().GetArray('lens_na').GetValue(0) == 1.4
 
 
 def test_missing_package_is_named(monkeypatch, capsys) -> None:

@@ -41,6 +41,17 @@ def test_a_sample_that_ends_is_not_fading() -> None:
         run('CorrectFading', dataset)
 
 
+def test_light_that_grows_is_not_fading() -> None:
+    scan = fading()[:, :, ::-1].copy()
+    dataset = Dataset({'a': scan})
+    with pytest.warns(UserWarning, match='left as it was'):
+        run('CorrectFading', dataset)
+    assert np.array_equal(dataset.scalars('a'), scan)
+    run('CorrectFading', dataset, deeper='earlier')
+    signal = confocal.slice_signal(dataset.scalars('a'))[0]
+    assert signal.std() < 0.05 * signal.mean()
+
+
 def test_depth_factor_is_the_published_one() -> None:
     # Loginov et al. 2024: 1.532 near the glass, about 1.4 deeper
     air = confocal.depth_factor(np.array([0.01, 100]), 0.85, 1, 1.336, 0.52)
@@ -116,6 +127,48 @@ def test_sharpen_finds_the_points() -> None:
     background = np.percentile(scan, 1)
     assert (out - background).sum() == pytest.approx(
         np.maximum(scan - background, 0).sum(), rel=0.03)
+
+
+def test_smoothness_and_wavelet_on_a_dim_scan() -> None:
+    random = np.random.default_rng(1)
+    x, y, z = np.ogrid[:64, :64, :32]
+    truth = np.zeros((64, 64, 32), np.float32)
+    for _ in range(8):
+        at, turn = random.integers(8, 56), random.uniform(-0.5, 0.5)
+        deep = random.integers(6, 26)
+        truth += np.hypot(y - at - turn * (x - 32), z - deep) < 2
+    spacing = (0.08, 0.08, 0.2)
+    otf = np.fft.rfftn(confocal.blur(truth.shape, spacing, *OIL))
+    seen = np.fft.irfftn(np.fft.rfftn(truth) * otf, truth.shape,
+                         axes=(0, 1, 2))
+    scan = random.poisson(np.maximum(seen / seen.max(), 0) * 5 + 0.3)
+    scan = scan.astype(np.uint16)
+
+    def match(a: np.ndarray) -> float:
+        return np.corrcoef(a.ravel(), truth.ravel())[0, 1]
+
+    plain, smooth = (confocal.sharpen(scan, spacing, OIL, 15, 0.0, s)
+                     for s in (0.0, 0.05))
+    assert match(smooth) > match(plain) + 0.03
+    dataset = Dataset({'a': scan})
+    run('SharpenWavelet', dataset)
+    assert match(dataset.scalars('a')) > match(scan) + 0.03
+
+
+def test_each_color_has_its_own_light(capsys) -> None:
+    dataset = Dataset({n: fading(8) for n in 'ab'})
+    dataset.spacing = (0.1, 0.1, 0.2)
+    dataset.metadata = {'lens': {'names': ['a', 'b'],
+                                 'excitation': [405, 640],
+                                 'emission': [450, 680]}}
+    run('SharpenConfocal', dataset, selected_scalars=('b', 'a'), excitation=0,
+        emission=0, iterations=1)
+    widths = [float(line.split('point to ')[1].split()[0])
+              for line in capsys.readouterr().out.splitlines()]
+    assert widths[0] > 1.4 * widths[1]
+    dataset.metadata = {}
+    with pytest.raises(ValueError, match='excitation wavelength of a'):
+        run('SharpenConfocal', dataset, excitation=0)
 
 
 def test_even_light_stays_even() -> None:
