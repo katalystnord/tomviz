@@ -1,0 +1,75 @@
+{
+  "name": "SharpenConfocal",
+  "label": "Sharpen (Deconvolution)",
+  "description": "Undo the blur of a confocal microscope, which is strongest along the depth: find the light that, seen through this lens, most likely gave the scan (Richardson-Lucy). The blur is calculated from the lens, so its numbers must be right. The voxel size must be in micrometers. Do this before other changes to the brightness.",
+  "externalCompatible": false,
+  "apply_to_each_array": false,
+  "parameters": [
+    {
+      "name": "selected_scalars",
+      "label": "Colors",
+      "type": "select_scalars"
+    },
+    {
+      "name": "na",
+      "label": "Numerical Aperture",
+      "type": "double",
+      "default": 1.4,
+      "description": "Of the lens; it is written on it after the magnification, such as 63x/1.4.",
+      "minimum": 0.01,
+      "maximum": 1.7,
+      "precision": 3
+    },
+    {
+      "name": "lens_index",
+      "label": "Refractive Index at the Lens",
+      "type": "double",
+      "default": 1.518,
+      "description": "Of what is between the lens and the cover glass: 1 for air, 1.33 for water, 1.47 for glycerol, 1.518 for oil.",
+      "minimum": 1.0,
+      "maximum": 2.0,
+      "precision": 4
+    },
+    {
+      "name": "excitation",
+      "label": "Excitation Wavelength (nm)",
+      "type": "double",
+      "default": 488.0,
+      "description": "Of the laser. Sharpen colors with different wavelengths one at a time.",
+      "minimum": 100.0,
+      "maximum": 5000.0,
+      "precision": 1
+    },
+    {
+      "name": "emission",
+      "label": "Emission Wavelength (nm)",
+      "type": "double",
+      "default": 520.0,
+      "description": "Of the light the sample gives.",
+      "minimum": 100.0,
+      "maximum": 5000.0,
+      "precision": 1
+    },
+    {
+      "name": "pinhole",
+      "label": "Pinhole (Airy Units)",
+      "type": "double",
+      "default": 1.0,
+      "description": "Its diameter. 1 is the usual setting.",
+      "minimum": 0.0,
+      "maximum": 20.0,
+      "precision": 2
+    },
+    {
+      "name": "iterations",
+      "label": "Iterations",
+      "type": "int",
+      "default": 15,
+      "description": "More is sharper, but noise turns into grain.",
+      "minimum": 1,
+      "maximum": 500
+    }
+  ],
+  "inputType": "ImageData",
+  "outputType": "ImageData"
+}

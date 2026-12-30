@@ -106,6 +106,12 @@ void DataTransformMenu::buildTransforms()
     materialAnalysis->addAction("Pore Size Distribution");
   auto moleculeAction = materialAnalysis->addAction("Add Molecule");
 
+  // === Confocal submenu ===
+  QMenu* confocal = menu->addMenu("Confocal");
+  auto correctFadingAction = confocal->addAction("Correct Fading");
+  auto correctDepthScaleAction = confocal->addAction("Correct Depth Scale");
+  auto sharpenConfocalAction = confocal->addAction("Sharpen (Deconvolution)");
+
   // === Metrics & Spectral submenu ===
   QMenu* metrics = menu->addMenu("Metrics && Spectral");
   auto psdAction = metrics->addAction("Power Spectrum Density");
@@ -115,6 +121,17 @@ void DataTransformMenu::buildTransforms()
   auto similarityMetricsAction = metrics->addAction("Similarity Metrics");
 
   // Add our Python script reactions, these compose Python into menu entries.
+  new AddPythonTransformReaction(correctFadingAction, "Correct Fading",
+                                 readInPythonScript("CorrectFading"),
+                                 readInJSONDescription("CorrectFading"));
+  new AddPythonTransformReaction(correctDepthScaleAction, "Correct Depth Scale",
+                                 readInPythonScript("CorrectDepthScale"),
+                                 readInJSONDescription("CorrectDepthScale"));
+  new AddPythonTransformReaction(
+    sharpenConfocalAction, "Sharpen (Deconvolution)",
+    readInPythonScript("SharpenConfocal"),
+    readInJSONDescription("SharpenConfocal"));
+
   new AddPythonTransformReaction(
     customPythonAction, "Custom Transform",
     readInPythonScript("DefaultCustomTransform"));

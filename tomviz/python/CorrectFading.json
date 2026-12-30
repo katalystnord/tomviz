@@ -1,0 +1,41 @@
+{
+  "name": "CorrectFading",
+  "label": "Correct Fading",
+  "description": "Make up for the light that is lost deeper in a sample, which makes equal things look darker there. The loss is measured on the scan itself, for each color: the bright voxels of each slice should be equally bright. Choose slices that the sample fills evenly; where the sample ends it also gets darker, and that is not fading. Noise is amplified too.",
+  "externalCompatible": false,
+  "apply_to_each_array": false,
+  "parameters": [
+    {
+      "name": "selected_scalars",
+      "label": "Colors",
+      "type": "select_scalars"
+    },
+    {
+      "name": "first_slice",
+      "label": "First Slice",
+      "type": "int",
+      "default": 0,
+      "description": "The fading is measured from here. Slices outside the range get the gain of its nearest end.",
+      "minimum": 0
+    },
+    {
+      "name": "last_slice",
+      "label": "Last Slice",
+      "type": "int",
+      "default": 0,
+      "description": "The fading is measured to here. For 0, the last one.",
+      "minimum": 0
+    },
+    {
+      "name": "max_gain",
+      "label": "Highest Gain",
+      "type": "double",
+      "default": 10.0,
+      "description": "The gain does not rise above this.",
+      "minimum": 1.0,
+      "precision": 2
+    }
+  ],
+  "inputType": "ImageData",
+  "outputType": "ImageData"
+}

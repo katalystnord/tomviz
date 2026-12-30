@@ -552,6 +552,9 @@ set(python_files
   BinaryClose.py
   DummyMolecule.py
   DeconvolutionDenoise.py
+  CorrectFading.py
+  CorrectDepthScale.py
+  SharpenConfocal.py
   SimilarityMetrics.py
   ElastixRegistration.py
   LabelObjectAttributes.py
@@ -660,6 +663,9 @@ set(json_files
   BinaryClose.json
   DummyMolecule.json
   DeconvolutionDenoise.json
+  CorrectFading.json
+  CorrectDepthScale.json
+  SharpenConfocal.json
   SimilarityMetrics.json
   ElastixRegistration.json
   LabelObjectAttributes.json
@@ -806,6 +812,7 @@ set(tomviz_python_modules
   operators.py
   internal_utils.py
   itkutils.py
+  confocal.py
   utils.py
   web.py
 )
