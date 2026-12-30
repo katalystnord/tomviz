@@ -43,9 +43,9 @@ class SharpenConfocal(tomviz.operators.CancelableOperator):
                   f'and {along:.3g} along the depth, in micrometers.')
             if max(x, y) > across and z > along:
                 warnings.warn(
-                    f'The voxels, {x:.3g} x {y:.3g} x {z:.3g}, are larger '
-                    'than the blur, so there is little to sharpen. Is the '
-                    'voxel size in micrometers?')
+                    f'{name}: the voxels, {x:.3g} x {y:.3g} x {z:.3g}, are '
+                    'larger than the blur, so there is little to sharpen. Is '
+                    'the voxel size in micrometers?')
 
             def progress(part: float) -> None:
                 self.progress.value = int(100 * (i + part) / len(names))

@@ -141,6 +141,8 @@ void DataTransformMenu::buildTransforms()
   auto correctDepthScaleAction = confocal->addAction("Correct Depth Scale");
   auto sharpenConfocalAction = confocal->addAction("Sharpen (Deconvolution)");
   auto sharpenWaveletAction = confocal->addAction("Sharpen (Wavelet)");
+  confocal->addSeparator();
+  auto colocalizationAction = confocal->addAction("Colocalization");
 
   // === Metrics & Spectral submenu ===
   QMenu* metrics = menu->addMenu("Metrics && Spectral");
@@ -308,6 +310,10 @@ void DataTransformMenu::buildTransforms()
     readInPythonScript("DegreeOfAnisotropy"),
     readInJSONDescription("DegreeOfAnisotropy"));
 
+  new AddPythonTransformReaction(
+    colocalizationAction, "Colocalization",
+    readInPythonScript("Colocalization"),
+    readInJSONDescription("Colocalization"));
   new AddPythonTransformReaction(correctFadingAction, "Correct Fading",
                                  readInPythonScript("CorrectFading"),
                                  readInJSONDescription("CorrectFading"));

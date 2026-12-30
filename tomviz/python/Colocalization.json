@@ -1,0 +1,78 @@
+{
+  "name": "Colocalization",
+  "label": "Colocalization",
+  "description": "Measure whether two colors of a microscope scan are in the same places, and mark where they meet.\n\nPearson is how well the two rise and fall together, from -1 to 1. Manders M1 is the share of the light of the first color that is where the second one is too, and M2 the reverse. Any two colors overlap somewhere, so the same numbers are measured with one color moved sideways: overlap that means something is clearly above what chance gives, and chance reaches it seldom or never.\n\nThe result is a label map (0 neither, 1 only the first color, 2 only the second, 3 both), a table, and a plot of Pearson against how far one color is moved: a peak at 0 means that the colors belong together.\n\nThe same place means within the blur of the microscope, some 200 nm, not in contact. Use the original scan or one from Sharpen (Deconvolution), not from Sharpen (Wavelet). Light of one dye that leaks into the other color looks like overlap.",
+  "externalCompatible": false,
+  "apply_to_each_array": false,
+  "children": [
+    {
+      "name": "where",
+      "label": "Where They Meet",
+      "type": "label_map"
+    }
+  ],
+  "results": [
+    {
+      "name": "colocalization",
+      "label": "Colocalization",
+      "type": "table"
+    },
+    {
+      "name": "moved",
+      "label": "One Color Moved",
+      "type": "table"
+    }
+  ],
+  "inputType": "ImageData",
+  "outputType": "LabelMap",
+  "parameters": [
+    {
+      "name": "selected_scalars",
+      "label": "Two Colors",
+      "type": "select_scalars"
+    },
+    {
+      "name": "method",
+      "label": "Thresholds",
+      "type": "enumeration",
+      "default": 0,
+      "description": "What counts as present. Otsu splits each color into dark and bright. Costes finds where the colors stop rising together, which needs a noisy background.",
+      "options": [
+        {
+          "Otsu": "otsu"
+        },
+        {
+          "Costes": "costes"
+        },
+        {
+          "As Entered": "entered"
+        }
+      ]
+    },
+    {
+      "name": "threshold_1",
+      "label": "Threshold of the First",
+      "type": "double",
+      "default": 0.0,
+      "precision": 2,
+      "visible_if": "method == 'entered'"
+    },
+    {
+      "name": "threshold_2",
+      "label": "Threshold of the Second",
+      "type": "double",
+      "default": 0.0,
+      "precision": 2,
+      "visible_if": "method == 'entered'"
+    },
+    {
+      "name": "distance",
+      "label": "Moved by at Least",
+      "type": "double",
+      "default": 2.0,
+      "minimum": 0.0,
+      "precision": 2,
+      "description": "For chance, in the units of the scan (micrometers for microscope files): more than the size of the things in it."
+    }
+  ]
+}

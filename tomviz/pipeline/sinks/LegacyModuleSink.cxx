@@ -193,6 +193,7 @@ void LegacyModuleSink::setUseDetachedColorMap(bool detached)
     return;
   }
   m_useDetachedColorMap = detached;
+  m_detachedColorMapIsForLabels = showsLabels();
 
   if (detached && !m_detachedColorMap) {
     // Lazily create the detached color map
@@ -230,9 +231,22 @@ void LegacyModuleSink::setUseDetachedColorMap(bool detached)
   emit colorMapChanged();
 }
 
+bool LegacyModuleSink::showsLabels() const
+{
+  auto* input = inputPort("volume");
+  auto* link = input ? input->link() : nullptr;
+  return link && link->from()->type() == PortType::LabelMap;
+}
+
+bool LegacyModuleSink::detachedColorMapFits() const
+{
+  return m_useDetachedColorMap &&
+         (m_detachedColorMapIsForLabels || !showsLabels());
+}
+
 vtkSMProxy* LegacyModuleSink::colorMap()
 {
-  if (m_useDetachedColorMap && m_detachedColorMap) {
+  if (detachedColorMapFits() && m_detachedColorMap) {
     return m_detachedColorMap;
   }
   auto vol = m_volumeData.lock();
@@ -253,7 +267,7 @@ vtkSMProxy* LegacyModuleSink::opacityMap()
 
 vtkPiecewiseFunction* LegacyModuleSink::gradientOpacity() const
 {
-  if (m_useDetachedColorMap) {
+  if (detachedColorMapFits()) {
     return m_detachedGradientOpacity;
   }
   auto vol = m_volumeData.lock();
@@ -341,6 +355,7 @@ QJsonObject LegacyModuleSink::serialize() const
   }
   if (m_useDetachedColorMap) {
     json["useDetachedColorMap"] = true;
+    json["detachedColorMapIsForLabels"] = m_detachedColorMapIsForLabels;
     if (m_detachedColorMap) {
       json["colorOpacityMap"] = tomviz::serialize(m_detachedColorMap);
     }
@@ -359,6 +374,9 @@ bool LegacyModuleSink::deserialize(const QJsonObject& json)
   // so that m_detachedColorMap exists for the proxy-based apply.
   if (json.contains("useDetachedColorMap")) {
     setUseDetachedColorMap(json["useDetachedColorMap"].toBool());
+    // Files from before this was known keep the map for any data
+    m_detachedColorMapIsForLabels =
+      json["detachedColorMapIsForLabels"].toBool(true);
   }
   if (m_useDetachedColorMap) {
     if (json.contains("colorOpacityMap") && m_detachedColorMap) {

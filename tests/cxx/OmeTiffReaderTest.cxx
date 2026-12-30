@@ -28,7 +28,11 @@ extern "C"
 
 #include "ActiveObjects.h"
 #include "LoadDataReaction.h"
+#include "pipeline/InputPort.h"
+#include "pipeline/Link.h"
+#include "pipeline/OutputPort.h"
 #include "pipeline/Pipeline.h"
+#include "pipeline/SourceNode.h"
 #include "pipeline/sinks/VolumeSink.h"
 #include "vtkOMETiffReader.h"
 
@@ -211,6 +215,20 @@ private slots:
       QVERIFY(volumes[i]->useDetachedColorMap());
     }
     QVERIFY(volumes[0]->colorMap() != volumes[1]->colorMap());
+
+    // Labels are not drawn with the map of a color, which is kept for the scan
+    auto* own = volumes[0]->colorMap();
+    auto* input = volumes[0]->inputPort("volume");
+    auto* scan = input->link()->from();
+    auto* labels = new pipeline::SourceNode();
+    labels->addOutput("labels", pipeline::PortType::LabelMap);
+    m_pip->addNode(labels);
+    m_pip->removeLink(input->link());
+    m_pip->createLink(labels->outputPort("labels"), input);
+    QVERIFY(volumes[0]->colorMap() != own);
+    m_pip->removeLink(input->link());
+    m_pip->createLink(scan, input);
+    QCOMPARE(volumes[0]->colorMap(), own);
   }
 
 private:

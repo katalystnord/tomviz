@@ -539,6 +539,7 @@ set(python_files
   AdaptiveThreshold.py
   HysteresisThreshold.py
   LevelSurface.py
+  Colocalization.py
   CorrectFading.py
   CorrectDepthScale.py
   SharpenConfocal.py
@@ -680,6 +681,7 @@ set(json_files
   AdaptiveThreshold.json
   HysteresisThreshold.json
   LevelSurface.json
+  Colocalization.json
   CorrectFading.json
   CorrectDepthScale.json
   SharpenConfocal.json

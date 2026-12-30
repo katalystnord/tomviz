@@ -188,7 +188,13 @@ private:
   vtkWeakPointer<vtkPVRenderView> m_renderView;
 
   // Color map state
+  // A separate color map made for the values of a scan is of no use for the
+  // labels of a label map, which this sink shows when an operator that makes
+  // one is added: the shared map of the labels is used until the scan is back
+  bool showsLabels() const;
+  bool detachedColorMapFits() const;
   bool m_useDetachedColorMap = false;
+  bool m_detachedColorMapIsForLabels = false;
   vtkSmartPointer<vtkSMProxy> m_detachedColorMap;
   vtkNew<vtkPiecewiseFunction> m_detachedGradientOpacity;
   std::weak_ptr<VolumeData> m_volumeData;
