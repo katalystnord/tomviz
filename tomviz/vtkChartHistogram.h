@@ -12,6 +12,7 @@
 class vtkContextMouseEvent;
 class vtkCustomPiecewiseControlPointsItem;
 class vtkHistogramMarker;
+class vtkOutlinedPlotBar;
 class vtkPiecewiseFunction;
 class vtkPiecewiseFunctionItem;
 class vtkPlotBar;
@@ -57,7 +58,7 @@ protected:
   double ContourValue;
   vtkNew<vtkHistogramMarker> Marker;
 
-  vtkNew<vtkPlotBar> HistogramPlotBar;
+  vtkNew<vtkOutlinedPlotBar> HistogramPlotBar;
   vtkNew<vtkPiecewiseFunctionItem> OpacityFunctionItem;
   vtkNew<vtkCustomPiecewiseControlPointsItem> OpacityControlPointsItem;
 

@@ -45,6 +45,28 @@ public:
 
 vtkStandardNewMacro(vtkHistogramMarker)
 
+// Bars with a gray edge around them all, so that those in the color of the
+// background (such as a white label) are seen too.
+class vtkOutlinedPlotBar : public vtkPlotBar
+{
+public:
+  static vtkOutlinedPlotBar* New();
+
+  bool Paint(vtkContext2D* painter) override
+  {
+    // The bars drawn over these hide the edges between neighbors
+    auto* pen = this->GetPen();
+    pen->SetLineType(vtkPen::SOLID_LINE);
+    pen->SetColor(128, 128, 128, 255);
+    pen->SetWidth(2.0);
+    this->vtkPlotBar::Paint(painter);
+    pen->SetLineType(vtkPen::NO_PEN);
+    return this->vtkPlotBar::Paint(painter);
+  }
+};
+
+vtkStandardNewMacro(vtkOutlinedPlotBar)
+
 vtkStandardNewMacro(vtkChartHistogram)
 
 vtkChartHistogram::vtkChartHistogram()

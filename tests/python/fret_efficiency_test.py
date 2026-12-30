@@ -80,6 +80,27 @@ def test_no_fret_is_zero(fret: ModuleType) -> None:
     assert abs(numbers['FRET Efficiency (%)'][0]) < 0.5
 
 
+def test_images_that_are_apart(fret: ModuleType,
+                               capsys: pytest.CaptureFixture) -> None:
+    """The donor image is shifted, turned and stretched."""
+    three = images(0.3)
+    motion = np.array([1.6, -1.2, 0.4, 0.8, -0.8, 0.4])
+    three[0] = np.asfortranarray(fret.moved(three[0].astype(np.float32),
+                                            motion))
+
+    def spread(align: bool) -> float:
+        child, _ = run(fret, [three], g_factor=G, align_images=align, **BLEED)
+        values = child.scalars('FRET Efficiency')[24:61, 19:56]
+        return float(np.abs(values[values > 0] - 0.3).max())
+
+    assert spread(False) > 0.25
+    assert 'moved' not in capsys.readouterr().out
+    assert spread(True) < 0.1
+    said = capsys.readouterr().out
+    assert 'donor image was moved by up to' in said
+    assert 'acceptor image is in place' in said
+
+
 def test_what_it_warns_of(fret: ModuleType) -> None:
     with pytest.warns(UserWarning, match='bleed-through is 0'):
         run(fret, [images(0.2)], g_factor=G)

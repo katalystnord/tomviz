@@ -112,6 +112,13 @@
       "visible_if": "scan == 'linked'"
     },
     {
+      "name": "align_images",
+      "label": "Align Images",
+      "type": "bool",
+      "default": true,
+      "description": "Move the donor and acceptor images onto the FRET image. Images a pixel apart give a false rim of high efficiency along one side."
+    },
+    {
       "name": "smoothing",
       "label": "Smoothing (Pixels)",
       "type": "double",

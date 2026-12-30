@@ -166,6 +166,17 @@ auto widgetValue(const T* w)
   }
 }
 
+// Let a field be narrower than its longest text or largest number, which would
+// otherwise set the width of the whole panel and cut off its description. The
+// list of a combo box still opens wide enough.
+void letShrink(QWidget* field)
+{
+  if (auto* combo = qobject_cast<QComboBox*>(field)) {
+    combo->view()->setMinimumWidth(combo->sizeHint().width());
+  }
+  field->setMinimumWidth(qMin(80, field->sizeHint().width()));
+}
+
 // Show a parameter's "description" as the tooltip of its label and field.
 // Rich text, so that long descriptions wrap.
 void setRowToolTip(QGridLayout* layout, int row, const QString& description)
@@ -312,6 +323,7 @@ void addNumericWidget(QGridLayout* layout, int row,
     QWidget* spinBox = getNumericWidget(defaultValues[i], minValues[i],
                                         maxValues[i], precision, step);
     spinBox->setObjectName(name);
+    letShrink(spinBox);
     horizontalLayout->addWidget(spinBox);
   }
 }
@@ -375,6 +387,7 @@ void addEnumerationWidget(QGridLayout* layout, int row,
     }
   }
 
+  letShrink(comboBox);
   layout->addWidget(comboBox, row, 1, 1, 1);
 }
 
@@ -598,6 +611,7 @@ void addSelectScalarsWidget(QGridLayout* layout, int row,
       index = qBound(0, index < 0 ? count + index : index, count - 1);
     }
     combo->setCurrentIndex(index);
+    letShrink(combo);
     layout->addWidget(combo, row, 1, 1, 1);
     return;
   }
