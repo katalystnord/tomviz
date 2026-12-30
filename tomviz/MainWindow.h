@@ -152,6 +152,7 @@ private:
   ProgressDialogManager* m_progressDialogManager = nullptr;
   QMetaObject::Connection m_tipDataChangedConn;
   QMetaObject::Connection m_tipMetadataChangedConn;
+  QMetaObject::Connection m_tipDataMutatedConn;
   bool m_colorMapUpdatePending = false;
   QMetaObject::Connection m_sinkColorMapChangedConn;
   QMetaObject::Connection m_editingChangedConn;

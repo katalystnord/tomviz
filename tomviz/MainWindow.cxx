@@ -634,12 +634,17 @@ MainWindow::MainWindow(QWidget* parent, Qt::WindowFlags flags)
           this, [this](pipeline::OutputPort* port) {
             disconnect(m_tipDataChangedConn);
             disconnect(m_tipMetadataChangedConn);
+            disconnect(m_tipDataMutatedConn);
             if (port) {
               m_tipDataChangedConn = connect(
                 port, &pipeline::OutputPort::dataChanged,
                 this, &MainWindow::scheduleColorMapDisplayUpdate);
               m_tipMetadataChangedConn = connect(
                 port, &pipeline::OutputPort::metadataChanged,
+                this, &MainWindow::scheduleColorMapDisplayUpdate);
+              // The next time point of a time series
+              m_tipDataMutatedConn = connect(
+                port, &pipeline::OutputPort::intermediateDataApplied,
                 this, &MainWindow::scheduleColorMapDisplayUpdate);
             }
             updateColorMapDisplay();

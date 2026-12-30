@@ -241,7 +241,8 @@ bool LegacyModuleSink::showsLabels() const
 bool LegacyModuleSink::detachedColorMapFits() const
 {
   return m_useDetachedColorMap &&
-         (m_detachedColorMapIsForLabels || !showsLabels());
+         (m_detachedColorMapIsForLabels || !showsLabels()) &&
+         !showsOtherScalars();
 }
 
 vtkSMProxy* LegacyModuleSink::colorMap()

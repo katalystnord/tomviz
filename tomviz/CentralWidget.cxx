@@ -253,7 +253,7 @@ vtkImageData* CentralWidget::getInputImage(vtkSmartPointer<vtkImageData> input)
   }
 
   if (m_activeVolumeData && m_activeVolumeData->isValid()) {
-    if (m_activeVolumeData->imageData() == input.Get()) {
+    if (m_countedImage == input) {
       return input;
     }
   }
@@ -307,12 +307,9 @@ void CentralWidget::setActiveSinkNode(pipeline::LegacyModuleSink* sink)
 
   // Request histogram from the VolumeData's image
   if (vol && vol->isValid()) {
-    vtkSmartPointer<vtkImageData> image = vol->imageData();
-    auto histogram = HistogramManager::instance().getHistogram(image);
-    if (histogram) {
-      setHistogramTable(histogram);
-    }
-    // If not cached, HistogramManager will emit histogramReady later
+    auto* volumeSink = qobject_cast<pipeline::VolumeSink*>(sink);
+    requestHistogram(vol,
+                     volumeSink ? volumeSink->renderedArrayName() : QString());
   }
 
   // Re-run on color map changes
@@ -350,9 +347,30 @@ void CentralWidget::setActiveVolumeData(pipeline::VolumeDataPtr volumeData)
   }
 
   // Request histogram
-  vtkSmartPointer<vtkImageData> image = volumeData->imageData();
-  auto histogram = HistogramManager::instance().getHistogram(image);
-  if (histogram) {
+  requestHistogram(volumeData);
+}
+
+void CentralWidget::requestHistogram(const pipeline::VolumeDataPtr& volume,
+                                     const QString& scalars)
+{
+  vtkSmartPointer<vtkImageData> image = volume->imageData();
+  auto* arrays = image->GetPointData();
+  auto* wanted = arrays->GetArray(scalars.toUtf8().constData());
+  if (wanted && wanted != arrays->GetScalars()) {
+    auto* counted =
+      m_countedImage ? m_countedImage->GetPointData()->GetScalars() : nullptr;
+    if (counted == wanted && m_countedImage != image &&
+        m_countedImage->GetMTime() >= wanted->GetMTime()) {
+      image = m_countedImage;
+    } else {
+      auto view = vtkSmartPointer<vtkImageData>::New();
+      view->CopyStructure(image);
+      view->GetPointData()->SetScalars(wanted);
+      image = view;
+    }
+  }
+  m_countedImage = image;
+  if (auto histogram = HistogramManager::instance().getHistogram(image)) {
     setHistogramTable(histogram);
   }
   // If not cached, HistogramManager will emit histogramReady later

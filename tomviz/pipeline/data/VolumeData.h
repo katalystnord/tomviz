@@ -16,7 +16,9 @@
 #include <QVector>
 
 #include <array>
+#include <limits>
 #include <memory>
+#include <optional>
 
 class vtkColorTransferFunction;
 class vtkImageData;
@@ -237,6 +239,8 @@ public:
     QString label;
     vtkSmartPointer<vtkImageData> image;
     double time = 0.0;
+    /// When it was taken, if that is known
+    double seconds = std::numeric_limits<double>::quiet_NaN();
   };
 
   void setTimeSteps(const QList<TimeStep>& steps);
@@ -245,6 +249,16 @@ public:
   /// them, one time point after the other, and in the field data array
   /// "time_points" the time of each in seconds, or NaN if it is not known.
   static std::shared_ptr<VolumeData> fromReader(vtkImageData* image);
+  /// The reverse of fromReader(), for operators that need all time points:
+  /// one image with the arrays of all time steps. The arrays share their
+  /// values with those of the steps. Null without time steps, or if the steps
+  /// are not alike.
+  vtkSmartPointer<vtkImageData> allTimePoints() const;
+  /// The range of a map of a measured value, if the data is one: the field
+  /// data array "map_range", from an operator. The colors span this range, so
+  /// they can be read as values: what is not 0 is solid, and 0 is outside of
+  /// what was measured and is not drawn.
+  std::optional<std::array<double, 2>> mapRange() const;
   QList<TimeStep> timeSteps() const;
   bool hasTimeSteps() const;
   int currentTimeStepIndex() const;

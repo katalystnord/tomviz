@@ -18,6 +18,7 @@
 #include <vtkTypeInt32Array.h>
 #include <vtkTypeInt8Array.h>
 #include <vtkImageData.h>
+#include <vtkNew.h>
 #include <vtkPointData.h>
 #include <vtkStringArray.h>
 #include <vtkPiecewiseFunction.h>
@@ -390,8 +391,23 @@ void LeaveOutStrays(const T* values, vtkIdType count,
 }
 } // namespace
 
+std::optional<std::array<double, 2>> VolumeData::mapRange() const
+{
+  auto* range = m_imageData
+                  ? m_imageData->GetFieldData()->GetArray("map_range")
+                  : nullptr;
+  if (!range || range->GetNumberOfValues() != 2 ||
+      !(range->GetTuple1(1) > range->GetTuple1(0))) {
+    return std::nullopt;
+  }
+  return std::array<double, 2>{ range->GetTuple1(0), range->GetTuple1(1) };
+}
+
 std::array<double, 2> VolumeData::colorMapRange() const
 {
+  if (auto range = mapRange()) {
+    return *range;
+  }
   if (!m_timeSteps.isEmpty()) {
     return m_timeSeriesRange;
   }
@@ -544,6 +560,14 @@ void VolumeData::rescaleColorMap()
   double r[2] = { range[0], range[1] };
 
   vtkSMTransferFunctionProxy::RescaleTransferFunction(m_colorMap, r);
+  if (mapRange() && m_opacity) {
+    m_opacity->RemoveAllPoints();
+    m_opacity->AddPoint(0.0, 0.0);
+    m_opacity->AddPoint(r[1] / 1000, 1.0);
+    m_opacity->AddPoint(r[1], 1.0);
+    syncColorMapToProxy();
+    return;
+  }
 
   auto* omap =
     vtkSMPropertyHelper(m_colorMap, "ScalarOpacityFunction").GetAsProxy();
@@ -868,11 +892,52 @@ std::shared_ptr<VolumeData> VolumeData::fromReader(vtkImageData* image)
     if (std::isfinite(seconds)) {
       label += QString(": %1 s").arg(seconds, 0, 'f', seconds < 100 ? 1 : 0);
     }
-    steps.append({ label, step, static_cast<double>(t) });
+    steps.append({ label, step, static_cast<double>(t), seconds });
   }
   auto volume = std::make_shared<VolumeData>(steps[0].image);
   volume->setTimeSteps(steps);
   return volume;
+}
+
+vtkSmartPointer<vtkImageData> VolumeData::allTimePoints() const
+{
+  if (m_timeSteps.size() < 2 || !m_timeSteps[0].image) {
+    return nullptr;
+  }
+  auto* first = m_timeSteps[0].image.Get();
+  const int each = first->GetPointData()->GetNumberOfArrays();
+  auto all = vtkSmartPointer<vtkImageData>::New();
+  all->CopyStructure(first);
+  all->GetFieldData()->ShallowCopy(first->GetFieldData());
+  vtkNew<vtkDoubleArray> when;
+  when->SetName("time_points");
+  for (int t = 0; t < m_timeSteps.size(); ++t) {
+    auto* step = m_timeSteps[t].image.Get();
+    if (!step || step->GetNumberOfPoints() != first->GetNumberOfPoints() ||
+        step->GetPointData()->GetNumberOfArrays() != each) {
+      return nullptr;
+    }
+    when->InsertNextValue(m_timeSteps[t].seconds);
+    for (int i = 0; i < each; ++i) {
+      auto* array = step->GetPointData()->GetArray(i);
+      if (!array) {
+        return nullptr;
+      }
+      auto same = vtkSmartPointer<vtkDataArray>::Take(array->NewInstance());
+      same->ShallowCopy(array);
+      const QString name = first->GetPointData()->GetArrayName(i);
+      same->SetName(
+        (t == 0 ? name : QString("%1 @%2").arg(name).arg(t + 1))
+          .toUtf8()
+          .constData());
+      all->GetPointData()->AddArray(same);
+    }
+  }
+  all->GetFieldData()->AddArray(when);
+  if (auto* active = first->GetPointData()->GetScalars()) {
+    all->GetPointData()->SetActiveScalars(active->GetName());
+  }
+  return all;
 }
 
 void VolumeData::setTimeSteps(const QList<TimeStep>& steps)

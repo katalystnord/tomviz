@@ -69,6 +69,11 @@ private:
 
   void setHistogramTable(vtkTable* table);
 
+  /// The image to count: that of @a volume, with the array @a scalars active,
+  /// which need not be the one that is active in the volume.
+  void requestHistogram(const pipeline::VolumeDataPtr& volume,
+                        const QString& scalars = QString());
+
   QScopedPointer<Ui::CentralWidget> m_ui;
   QScopedPointer<QTimer> m_timer;
 
@@ -77,6 +82,8 @@ private:
   // New pipeline color map state
   QPointer<pipeline::LegacyModuleSink> m_activeSink;
   pipeline::VolumeDataPtr m_activeVolumeData;
+  // What the histogram on screen is of
+  vtkSmartPointer<vtkImageData> m_countedImage;
 };
 } // namespace tomviz
 

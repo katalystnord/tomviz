@@ -1,0 +1,141 @@
+{
+  "name": "FRETEfficiency",
+  "label": "FRET Efficiency",
+  "description": "How much energy donor dyes pass to acceptor dyes, which happens only within some 10 nm: whether two marked things are bound, not just in the same place.\n\nIt needs three images: donor, FRET (acceptor light with donor excitation) and acceptor. Two parts of the FRET image are not FRET and are subtracted, S = FRET - d Donor - a Acceptor. The efficiency is S / (S + G Donor).\n\nd and a come from scans with only one of the dyes, and G from linked dyes of known efficiency. Choose these under This Scan Is: the messages then say what to enter.\n\nThe result is a map of the efficiency, 0 outside of the cell, and its value over the whole cell. For a time series there is a map for each time point, and a curve over time.\n\nUse the original scan, not a sharpened one.",
+  "externalCompatible": false,
+  "apply_to_each_array": false,
+  "time_points": true,
+  "inheritColorMap": false,
+  "children": [
+    {
+      "name": "efficiency",
+      "label": "FRET Efficiency",
+      "type": "volume"
+    }
+  ],
+  "results": [
+    {
+      "name": "over_time",
+      "label": "Efficiency Over Time",
+      "type": "table"
+    },
+    {
+      "name": "numbers",
+      "label": "Numbers",
+      "type": "table"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "scan",
+      "label": "This Scan Is",
+      "type": "enumeration",
+      "default": 0,
+      "description": "Measure the constants with the first kinds of scan, made with the same settings as your samples, and enter them for these.",
+      "options": [
+        {
+          "A Sample": "sample"
+        },
+        {
+          "Only the Donor Dye": "donor"
+        },
+        {
+          "Only the Acceptor Dye": "acceptor"
+        },
+        {
+          "Linked Dyes, Efficiency Known": "linked"
+        }
+      ]
+    },
+    {
+      "name": "donor",
+      "label": "Donor Image",
+      "type": "select_scalars",
+      "single": true,
+      "default_index": 0,
+      "description": "Donor light with donor excitation."
+    },
+    {
+      "name": "fret",
+      "label": "FRET Image",
+      "type": "select_scalars",
+      "single": true,
+      "default_index": 1,
+      "description": "Acceptor light with donor excitation."
+    },
+    {
+      "name": "acceptor",
+      "label": "Acceptor Image",
+      "type": "select_scalars",
+      "single": true,
+      "default_index": -1,
+      "description": "Acceptor light with acceptor excitation."
+    },
+    {
+      "name": "donor_bleed",
+      "label": "Donor Bleed-Through",
+      "type": "double",
+      "default": 0.0,
+      "minimum": 0.0,
+      "precision": 3,
+      "description": "Donor light in the FRET image, as a share of the donor image.",
+      "visible_if": "scan == 'sample' or scan == 'linked'"
+    },
+    {
+      "name": "acceptor_bleed",
+      "label": "Acceptor Bleed-Through",
+      "type": "double",
+      "default": 0.0,
+      "minimum": 0.0,
+      "precision": 3,
+      "description": "Light of directly excited acceptors in the FRET image, as a share of the acceptor image.",
+      "visible_if": "scan == 'sample' or scan == 'linked'"
+    },
+    {
+      "name": "g_factor",
+      "label": "G Factor",
+      "type": "double",
+      "default": 1.0,
+      "minimum": 0.001,
+      "precision": 3,
+      "description": "Sensitized emission seen for the donor light lost. With 1 the efficiency is relative.",
+      "visible_if": "scan == 'sample'"
+    },
+    {
+      "name": "known_efficiency",
+      "label": "Known Efficiency (%)",
+      "type": "double",
+      "default": 30.0,
+      "minimum": 0.1,
+      "maximum": 99.9,
+      "precision": 1,
+      "visible_if": "scan == 'linked'"
+    },
+    {
+      "name": "smoothing",
+      "label": "Smoothing (Pixels)",
+      "type": "double",
+      "default": 1.0,
+      "minimum": 0.0,
+      "maximum": 20.0,
+      "precision": 1,
+      "description": "Along x and y, before dividing."
+    },
+    {
+      "name": "subtract_background",
+      "label": "Subtract the Background",
+      "type": "bool",
+      "default": true,
+      "description": "The darkest 2% of each image. Turn it off if it was subtracted before, or if the cells fill the image."
+    },
+    {
+      "name": "threshold",
+      "label": "Cell Is Brighter Than",
+      "type": "double",
+      "default": 0.0,
+      "minimum": 0.0,
+      "precision": 1,
+      "description": "0 finds it from the scan."
+    }
+  ]
+}

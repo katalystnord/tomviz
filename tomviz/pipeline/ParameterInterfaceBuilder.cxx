@@ -581,6 +581,27 @@ void addSelectScalarsWidget(QGridLayout* layout, int row,
   }
   layout->addWidget(label, row, 0, 1, 1);
 
+  // "single": one array, given to the script by its name. Without a
+  // "default" it is the one at "default_index", counted from the end if
+  // negative.
+  if (parameterNode.value("single").toBool(false)) {
+    auto* combo = new QComboBox();
+    combo->setObjectName(name);
+    label->setBuddy(combo);
+    for (const QString& scalar : availableScalars) {
+      combo->addItem(scalar, scalar);
+    }
+    const int count = combo->count();
+    int index = combo->findData(parameterNode.value("default").toString());
+    if (index < 0 && count > 0) {
+      index = parameterNode.value("default_index").toInt(0);
+      index = qBound(0, index < 0 ? count + index : index, count - 1);
+    }
+    combo->setCurrentIndex(index);
+    layout->addWidget(combo, row, 1, 1, 1);
+    return;
+  }
+
   auto* container = new QWidget();
   container->setObjectName(name);
   container->setProperty("type", "select_scalars");

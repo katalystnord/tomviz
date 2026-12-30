@@ -5,7 +5,10 @@
 
 #include "DoubleSliderWidget.h"
 #include "ExplodedGeometry.h"
+#include "InputPort.h"
+#include "Link.h"
 #include "MultiVolumeCoordinator.h"
+#include "OutputPort.h"
 #include "ThreadUtils.h"
 #include "VolumeBricking.h"
 #include "VolumeSinkWidget.h"
@@ -947,17 +950,52 @@ void VolumeSink::setVisibility(bool visible)
   // optional" error on every render. That window is real: deserialize()
   // restores visibility at state load, before the (threaded) pipeline has
   // executed. consume() re-applies visibility() once data arrives.
+  LegacyModuleSink::setVisibility(visible);
+  applyShown(visible);
+  updateExplodedWidget();
+}
+
+bool VolumeSink::isRepeat() const
+{
+  auto* input = inputPort("volume");
+  auto* link = input ? input->link() : nullptr;
+  if (!m_showsOtherScalars || !link) {
+    return false;
+  }
+  for (auto* other : link->from()->links()) {
+    auto* sink = qobject_cast<VolumeSink*>(other->to()->node());
+    if (sink == this) {
+      break;
+    }
+    if (sink && sink->m_showsOtherScalars && sink->visibility() &&
+        sink->view() == view()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void VolumeSink::applyShown(bool visible, bool withSiblings)
+{
   auto* mapper = m_volume->GetMapper();
-  bool hasInput = mapper && mapper->GetDataObjectInput();
-  bool shown = visible && hasInput && volumeRenderingEnabled();
+  const bool hasInput = mapper && mapper->GetDataObjectInput();
+  const bool shown =
+    visible && hasInput && volumeRenderingEnabled() && !isRepeat();
   for (auto* slab : allVolumes()) {
     slab->SetVisibility(shown ? 1 : 0);
   }
-  LegacyModuleSink::setVisibility(visible);
   // VTK ignores the visibility of the volumes inside a vtkMultiVolume, so
   // a hidden sink has to leave the set rather than sit in it invisibly.
   syncMultiVolumeMembership();
-  updateExplodedWidget();
+  if (!withSiblings || !m_showsOtherScalars) {
+    return;
+  }
+  for (auto* sibling : siblingSinks("volume")) {
+    auto* sink = qobject_cast<VolumeSink*>(sibling);
+    if (sink && sink->m_showsOtherScalars) {
+      sink->applyShown(sink->visibility(), false);
+    }
+  }
 }
 
 bool VolumeSink::isColorMapNeeded() const
@@ -1231,14 +1269,18 @@ bool VolumeSink::consume(const QMap<QString, PortData>& inputs)
   // their edges would hide what is behind them. When the sink shows other
   // data again, such as when the operator that made the labels is removed, it
   // draws that as it did before.
+  // The same goes for maps of a measured value, where values blended with the
+  // 0 outside would be wrong ones, and light would change the colors.
   const bool isLabelMap = inputs["volume"].type() == PortType::LabelMap;
-  if (isLabelMap && !m_labelMapDefaultsApplied) {
+  const bool isMap = isLabelMap || volume->mapRange();
+  if (isMap && !m_labelMapDefaultsApplied) {
     m_beforeLabelMap = { interpolationType(), lighting() };
     setInterpolationType(VTK_NEAREST_INTERPOLATION);
     auto labels = labelMapData(volume);
-    setLighting(!labels || !labels->labels().isSeeThrough());
+    setLighting(isLabelMap &&
+                (!labels || !labels->labels().isSeeThrough()));
     m_labelMapDefaultsApplied = true;
-  } else if (!isLabelMap && m_beforeLabelMap) {
+  } else if (!isMap && m_beforeLabelMap) {
     setInterpolationType(m_beforeLabelMap->first);
     setLighting(m_beforeLabelMap->second);
     m_beforeLabelMap.reset();
@@ -1250,13 +1292,9 @@ bool VolumeSink::consume(const QMap<QString, PortData>& inputs)
   // Re-derive the cut planes: the new data may have different bounds.
   applyCutOut();
   applyExploded();
-  bool shown = visibility() && volumeRenderingEnabled();
-  for (auto* slab : allVolumes()) {
-    slab->SetVisibility(shown ? 1 : 0);
-  }
   // Data is what makes the sink eligible for the view's multi-volume (and
   // bricking, decided above, is what rules it out).
-  syncMultiVolumeMembership();
+  applyShown(visibility());
 
   onMetadataChanged();
   return true;
@@ -1760,6 +1798,7 @@ int VolumeSink::activeScalars() const
 void VolumeSink::setActiveScalars(int index)
 {
   m_activeScalars = index;
+  m_ownScalars.clear();
   applyActiveScalars();
   emit renderNeeded();
 }
@@ -1778,9 +1817,18 @@ void VolumeSink::applyActiveScalars()
 
   auto* pointData = vol->imageData()->GetPointData();
   int idx = m_activeScalars;
+  const int count = pointData->GetNumberOfArrays();
+  m_showsOtherScalars =
+    useDetachedColorMap() && !m_ownScalars.isEmpty() &&
+    m_ownScalarsOf != count &&
+    !pointData->HasArray(m_ownScalars.toUtf8().constData());
   vtkDataArray* selected = nullptr;
-  if (idx >= 0 && idx < pointData->GetNumberOfArrays()) {
+  if (!m_showsOtherScalars && idx >= 0 && idx < count) {
     selected = pointData->GetArray(idx);
+    if (selected && selected->GetName()) {
+      m_ownScalars = QString::fromUtf8(selected->GetName());
+      m_ownScalarsOf = count;
+    }
   }
   if (!selected) {
     // Default (idx < 0) or saved index doesn't fit the current data —
@@ -3095,7 +3143,9 @@ QJsonObject VolumeSink::serialize() const
   json["rayJittering"] = jittering();
   json["fineSampling"] = fineSampling();
   json["solidity"] = solidity();
-  json["activeScalars"] = activeScalarsToName(m_activeScalars);
+  json["activeScalars"] = m_showsOtherScalars
+                            ? m_ownScalars
+                            : activeScalarsToName(m_activeScalars);
   json["labelMapDefaultsApplied"] = m_labelMapDefaultsApplied;
   if (m_beforeLabelMap) {
     json["beforeLabelMap"] =
@@ -3205,6 +3255,16 @@ bool VolumeSink::deserialize(const QJsonObject& json)
   }
   if (json.contains("activeScalars")) {
     readActiveScalars(json, m_activeScalars);
+    m_ownScalars = json["activeScalars"].toString();
+    if (m_ownScalars.startsWith("tomviz::")) {
+      m_ownScalars.clear();
+    }
+    m_ownScalarsOf = -1;
+    if (volumeData()) {
+      applyActiveScalars();
+      applyShown(visibility());
+      updateColorMap();
+    }
   }
   // Pre-feature state files won't have the key; assume their saved
   // settings are intentional and skip the auto-override.

@@ -283,8 +283,17 @@ protected:
   /// without touching the sink's own visibility flag.
   virtual bool volumeRenderingEnabled() const { return true; }
 
+  bool showsOtherScalars() const override { return m_showsOtherScalars; }
+
 private:
   void applyActiveScalars();
+  /// Several sinks, one for each color of a scan, all show the same when an
+  /// operator makes one result of these colors. True if an earlier one draws
+  /// it already.
+  bool isRepeat() const;
+  /// Put the volume on screen or take it off, as visibility() and isRepeat()
+  /// say; then the same for the sinks that show the same.
+  void applyShown(bool visible, bool withSiblings = true);
   void populateScalarsCombo();
 
   // Choose between the single-texture SmartVolumeMapper and the bricked
@@ -368,6 +377,12 @@ private:
   /// What is drawn of an image of one slice; null for any other
   vtkSmartPointer<vtkImageData> m_thickened;
   bool m_usingMultiBlock = false;
+
+  // The array this sink was set to show, and of how many it was one. If the
+  // data has another number of arrays and not this one, it is other data.
+  QString m_ownScalars;
+  int m_ownScalarsOf = -1;
+  bool m_showsOtherScalars = false;
 
   // Cut-out state; applied to the mapper by applyCutOut().
   bool m_cutOutEnabled = false;

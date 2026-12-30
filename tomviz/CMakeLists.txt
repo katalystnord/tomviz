@@ -540,6 +540,7 @@ set(python_files
   HysteresisThreshold.py
   LevelSurface.py
   Colocalization.py
+  FRETEfficiency.py
   CorrectFading.py
   CorrectDepthScale.py
   SharpenConfocal.py
@@ -682,6 +683,7 @@ set(json_files
   HysteresisThreshold.json
   LevelSurface.json
   Colocalization.json
+  FRETEfficiency.json
   CorrectFading.json
   CorrectDepthScale.json
   SharpenConfocal.json

@@ -153,6 +153,12 @@ def wrap_vtk_image(image, legacy=False):
             names.GetValue(i): tuple(c / 255 for c in colors.GetTuple(i))
             for i in range(names.GetNumberOfValues())})
 
+    # All time points of a time series, for operators that ask for them: the
+    # arrays of the later ones are called "NAME @2", "NAME @3" and so on
+    times = _field_array(image, 'time_points')
+    if times is not None:
+        dataset.metadata = dict(dataset.metadata, time_points=times.tolist())
+
     _set_backing(dataset, image)
     return dataset
 
@@ -177,6 +183,18 @@ def _set_labels(image, labels):
                                         dtype=np.float64), deep=1)
     colors.SetName('label_colors')
     fd.AddArray(colors)
+
+
+def _set_field_data(image, dataset):
+    _set_field_array(image, 'tilt_angles', dataset.tilt_angles,
+                     VTK_DOUBLE)
+    _set_field_array(image, 'scan_ids', dataset.scan_ids, VTK_INT)
+    # Time points, see wrap_vtk_image, and the lowest and highest value to
+    # color of a map of a measured value, which is 0 where nothing was measured
+    for name in ('time_points', 'map_range'):
+        _set_field_array(image, name, dataset.metadata.get(name), VTK_DOUBLE)
+    if 'labels' in dataset.metadata:
+        _set_labels(image, dataset.metadata['labels'])
 
 
 def flush_dataset(dataset, image=None):
@@ -243,12 +261,7 @@ def flush_dataset(dataset, image=None):
     if dataset.spacing is not None:
         image.SetSpacing(*tuple(dataset.spacing))
 
-    _set_field_array(image, 'tilt_angles', dataset.tilt_angles,
-                     VTK_DOUBLE)
-    _set_field_array(image, 'scan_ids', dataset.scan_ids, VTK_INT)
-    if 'labels' in dataset.metadata:
-        _set_labels(image, dataset.metadata['labels'])
-
+    _set_field_data(image, dataset)
     image.Modified()
     return image
 

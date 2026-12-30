@@ -360,6 +360,7 @@ void LegacyPythonTransform::parseJSON(bool createPorts, bool applyLabel)
 
   m_operatorName = obj.value("name").toString();
   m_inheritColorMap = obj.value("inheritColorMap").toBool(true);
+  m_takesTimePoints = obj.value("time_points").toBool(false);
 
   if (applyLabel && obj.contains("label")) {
     setLabel(obj.value("label").toString());
@@ -511,7 +512,13 @@ QMap<QString, PortData> LegacyPythonTransform::transform(
 
   // Deep copy the vtkImageData (operators modify in-place)
   vtkNew<vtkImageData> outputImage;
-  outputImage->DeepCopy(inputVolume->imageData());
+  auto timePoints =
+    m_takesTimePoints ? inputVolume->allTimePoints() : nullptr;
+  if (timePoints) {
+    outputImage->ShallowCopy(timePoints);
+  } else {
+    outputImage->DeepCopy(inputVolume->imageData());
+  }
 
   // Use the previous output's active scalar (if any) as the merge
   // target so user selections persist across re-runs. The override is
@@ -697,7 +704,11 @@ QMap<QString, PortData> LegacyPythonTransform::transform(
     PortType outType =
       outPort ? outPort->declaredType() : PortType::ImageData;
 
-    auto volume = makeVolumeData(outputData, outType);
+    auto volume = timePoints && outType != PortType::LabelMap
+                    ? VolumeData::fromReader(outputData)
+                    : makeVolumeData(outputData, outType);
+    // Start at the time point that is shown now
+    volume->switchTimeStep(inputVolume->currentTimeStepIndex());
     volume->setLabel(inputVolume->label());
     volume->setUnits(inputVolume->units());
 

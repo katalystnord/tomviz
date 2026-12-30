@@ -193,6 +193,9 @@ private:
   // one is added: the shared map of the labels is used until the scan is back
   bool showsLabels() const;
   bool detachedColorMapFits() const;
+  // The same for an operator whose result does not have the values this sink
+  // was made for, such as one color of a scan
+  virtual bool showsOtherScalars() const { return false; }
   bool m_useDetachedColorMap = false;
   bool m_detachedColorMapIsForLabels = false;
   vtkSmartPointer<vtkSMProxy> m_detachedColorMap;

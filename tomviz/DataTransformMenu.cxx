@@ -143,6 +143,7 @@ void DataTransformMenu::buildTransforms()
   auto sharpenWaveletAction = confocal->addAction("Sharpen (Wavelet)");
   confocal->addSeparator();
   auto colocalizationAction = confocal->addAction("Colocalization");
+  auto fretAction = confocal->addAction("FRET Efficiency");
 
   // === Metrics & Spectral submenu ===
   QMenu* metrics = menu->addMenu("Metrics && Spectral");
@@ -314,6 +315,10 @@ void DataTransformMenu::buildTransforms()
     colocalizationAction, "Colocalization",
     readInPythonScript("Colocalization"),
     readInJSONDescription("Colocalization"));
+  new AddPythonTransformReaction(
+    fretAction, "FRET Efficiency",
+    readInPythonScript("FRETEfficiency"),
+    readInJSONDescription("FRETEfficiency"));
   new AddPythonTransformReaction(correctFadingAction, "Correct Fading",
                                  readInPythonScript("CorrectFading"),
                                  readInJSONDescription("CorrectFading"));

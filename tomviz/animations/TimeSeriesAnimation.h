@@ -9,6 +9,7 @@
 #include "pipeline/OutputPort.h"
 #include "pipeline/Pipeline.h"
 #include "pipeline/SourceNode.h"
+#include "pipeline/TransformNode.h"
 #include "pipeline/data/VolumeData.h"
 
 namespace tomviz {
@@ -66,9 +67,34 @@ public:
 
     vol->switchTimeStep(index);
     port->notifyDataMutated();
+    if (pip) {
+      switchResults(pip, numSteps, index);
+    }
   }
 
 private:
+  // Operators that work on all time points have a result for each of them,
+  // which plays along with the scan.
+  static void switchResults(pipeline::Pipeline* pip, int numSteps, int index)
+  {
+    for (auto* node : pip->nodes()) {
+      if (!qobject_cast<pipeline::TransformNode*>(node)) {
+        continue;
+      }
+      for (auto* port : node->outputPorts()) {
+        if (!port->hasData()) {
+          continue;
+        }
+        auto vol = port->data().value<pipeline::VolumeDataPtr>();
+        if (vol && vol->timeSteps().size() == numSteps &&
+            vol->currentTimeStepIndex() != index) {
+          vol->switchTimeStep(index);
+          port->notifyDataMutated();
+        }
+      }
+    }
+  }
+
   // The output port on the source carrying a time-series VolumeData.
   pipeline::OutputPort* volumePort()
   {

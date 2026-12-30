@@ -16,6 +16,7 @@
 #include <vtkNew.h>
 #include <vtkPointData.h>
 #include <vtkStringArray.h>
+#include <vtkVolume.h>
 
 extern "C"
 {
@@ -95,7 +96,9 @@ bool show(pipeline::VolumeSink* volume, const pipeline::PortData& data)
   struct Open : pipeline::VolumeSink
   {
     using pipeline::VolumeSink::consume;
+    using pipeline::VolumeSink::prepareConsume;
   };
+  (volume->*&Open::prepareConsume)({ { "volume", data } });
   return (volume->*&Open::consume)({ { "volume", data } });
 }
 
@@ -220,6 +223,15 @@ private slots:
     QCOMPARE(slices(steps[1].image, "Cells"), (QList<int>{ 8, 10, 12 }));
     QVERIFY(steps[1].image->GetFieldData()->HasArray("channel_colors"));
     QCOMPARE(volume->imageData(), steps[0].image.Get());
+
+    // All of them in one image, for operators, and back
+    auto all = volume->allTimePoints();
+    QCOMPARE(all->GetPointData()->GetNumberOfArrays(), 4);
+    QCOMPARE(slices(all, "Cells @2"), (QList<int>{ 8, 10, 12 }));
+    const auto again = pipeline::VolumeData::fromReader(all)->timeSteps();
+    QCOMPARE(again[1].label, steps[1].label);
+    QCOMPARE(slices(again[1].image, "Cells"), (QList<int>{ 8, 10, 12 }));
+    QCOMPARE(slices(steps[1].image, "Cells"), (QList<int>{ 8, 10, 12 }));
   }
 
   void oneColorIsAsBefore()
@@ -282,11 +294,39 @@ private slots:
     const pipeline::PortData map(
       pipeline::makeVolumeData(image.Get(), pipeline::PortType::LabelMap),
       pipeline::PortType::LabelMap);
+    QVERIFY(show(volumes[0], data) && show(volumes[1], data));
     QVERIFY(!volumes[0]->lighting());
     QVERIFY(show(volumes[0], map));
     QVERIFY(volumes[0]->lighting());
     QVERIFY(show(volumes[0], data));
     QVERIFY(!volumes[0]->lighting());
+
+    // One result of both colors is drawn once and not in the map of a color
+    vtkNew<vtkImageData> one;
+    one->SetDimensions(2, 2, 2);
+    one->AllocateScalars(VTK_FLOAT, 1);
+    one->GetPointData()->GetScalars()->SetName("Efficiency");
+    one->GetPointData()->GetScalars()->Fill(1);
+    const pipeline::PortData result(
+      pipeline::makeVolumeData(one.Get(), pipeline::PortType::ImageData),
+      pipeline::PortType::ImageData);
+    auto drawn = [&volumes](int i) {
+      return volumes[i]->volumeProp()->GetVisibility() != 0;
+    };
+    QVERIFY(show(volumes[0], result) && show(volumes[1], result));
+    QVERIFY(drawn(0) != drawn(1));
+    QCOMPARE(volumes[1]->serialize()["activeScalars"].toString(),
+             volumes[1]->label());
+    QVERIFY(volumes[0]->colorMap() != own);
+    const int first = drawn(0) ? 0 : 1;
+    volumes[first]->setVisibility(false);
+    QVERIFY(!drawn(first) && drawn(1 - first));
+    volumes[first]->setVisibility(true);
+    QVERIFY(drawn(first) && !drawn(1 - first));
+    QVERIFY(show(volumes[0], data) && show(volumes[1], data));
+    QVERIFY(drawn(0) && drawn(1));
+    QCOMPARE(volumes[0]->colorMap(), own);
+    QCOMPARE(volumes[1]->renderedArrayName(), volumes[1]->label());
   }
 
 private:

@@ -100,6 +100,9 @@ private:
   QString m_customWidgetID;
   QStringList m_resultNames;
   bool m_inheritColorMap = true;
+  // The operator takes all time points of a time series at once: "time_points"
+  // in its JSON. It must leave its input as it is and return a child.
+  bool m_takesTimePoints = false;
   QStringList m_resultTypes;
   QStringList m_datasetInputNames;
   QString m_primaryOutputName = QStringLiteral("volume");
