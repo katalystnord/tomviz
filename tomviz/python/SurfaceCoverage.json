@@ -1,0 +1,78 @@
+{
+  "name": "SurfaceCoverage",
+  "label": "Surface Coverage",
+  "description": "How much of the surface of one material another one covers: a binder or adhesive on particles, a coating, a catalyst on its support.\n\nThe input is a label map, with a whole number for each material. The result is a map of the surface, bare, near and covered, and tables: the area and how much of it is covered, the same for each separate object, and how much of the covering material there is at each distance from the surface. More of it near the surface than its average means that it gathers there.\n\nAreas and distances are in the units of the voxel size, so set that first.",
+  "externalCompatible": false,
+  "apply_to_each_array": false,
+  "children": [
+    {
+      "name": "where",
+      "label": "Surface Coverage",
+      "type": "label_map"
+    }
+  ],
+  "results": [
+    {
+      "name": "coverage",
+      "label": "Coverage",
+      "type": "table"
+    },
+    {
+      "name": "around",
+      "label": "Around the Surface",
+      "type": "table"
+    },
+    {
+      "name": "objects",
+      "label": "Objects",
+      "type": "table"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "material",
+      "label": "Surface of Label",
+      "type": "int",
+      "default": 1,
+      "minimum": 0,
+      "description": "The material that is covered."
+    },
+    {
+      "name": "cover",
+      "label": "Covered by Label",
+      "type": "int",
+      "default": 2,
+      "minimum": 0,
+      "description": "The material that covers it."
+    },
+    {
+      "name": "gap",
+      "label": "Covered Within",
+      "type": "double",
+      "default": 0.0,
+      "minimum": 0.0,
+      "precision": 3,
+      "description": "Also count as covered what is no further away than this. 0 counts only what touches."
+    },
+    {
+      "name": "near",
+      "label": "Near Within",
+      "type": "double",
+      "default": 0.0,
+      "minimum": 0.0,
+      "precision": 3,
+      "description": "0 is three voxels further than what counts as covered."
+    },
+    {
+      "name": "farthest",
+      "label": "Look Around Up To",
+      "type": "double",
+      "default": 0.0,
+      "minimum": 0.0,
+      "precision": 3,
+      "description": "The largest distance in the table of what is around the surface. 0 is 20 voxels."
+    }
+  ],
+  "inputType": "ImageData",
+  "outputType": "LabelMap"
+}

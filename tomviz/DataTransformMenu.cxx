@@ -422,6 +422,7 @@ void DataTransformMenu::buildSegmentation()
   auto labelObjectPrincipalAxesAction =
     labelAnalysis->addAction("Label Object Principal Axes");
   auto particleContactsAction = labelAnalysis->addAction("Particle Contacts");
+  auto surfaceCoverageAction = labelAnalysis->addAction("Surface Coverage");
   auto poreNetworkAction = labelAnalysis->addAction("Pore Network");
   auto distanceFromAxisAction =
     labelAnalysis->addAction("Label Object Distance From Principal Axis");
@@ -511,6 +512,9 @@ void DataTransformMenu::buildSegmentation()
   new AddPythonTransformReaction(poreNetworkAction, "Pore Network",
                                  readInPythonScript("PoreNetwork"),
                                  readInJSONDescription("PoreNetwork"));
+  new AddPythonTransformReaction(surfaceCoverageAction, "Surface Coverage",
+                                 readInPythonScript("SurfaceCoverage"),
+                                 readInJSONDescription("SurfaceCoverage"));
   new AddPythonTransformReaction(particleContactsAction, "Particle Contacts",
                                  readInPythonScript("ParticleContacts"),
                                  readInJSONDescription("ParticleContacts"));

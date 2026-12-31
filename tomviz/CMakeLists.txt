@@ -656,6 +656,7 @@ set(python_files
   PoreSizeDistribution.py
   PoreNetwork.py
   ParticleContacts.py
+  SurfaceCoverage.py
   MicrostructureStatistics.py
   LocalThickness.py
   StructureMorphometry.py
@@ -772,6 +773,7 @@ set(json_files
   PoreSizeDistribution.json
   PoreNetwork.json
   ParticleContacts.json
+  SurfaceCoverage.json
   MicrostructureStatistics.json
   LocalThickness.json
   StructureMorphometry.json
