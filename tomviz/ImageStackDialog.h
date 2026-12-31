@@ -5,6 +5,7 @@
 #define tomvizImageStackDialog_h
 
 #include <QDialog>
+#include <QJsonArray>
 
 #include "ImageStackModel.h"
 #include "pipeline/PortType.h"
@@ -31,6 +32,8 @@ public:
   void processFiles(const QStringList& fileNames);
   QList<ImageInfo> getStackSummary() const;
   pipeline::PortType getStackType() const;
+  /// The voxel size, of three values, 0 where it is to be as in the files.
+  QJsonArray getSpacing() const;
 
 public slots:
   void onOpenFileClick();

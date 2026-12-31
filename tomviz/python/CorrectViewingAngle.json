@@ -1,0 +1,33 @@
+{
+  "name": "CorrectViewingAngle",
+  "label": "Correct Viewing Angle",
+  "description": "Undo the squashing of a FIB-SEM image. The electron beam looks at the cut face from the side, so that its height is shown too short, by the sine of the angle between the two beams.\n\nThis changes the voxel size and not the values. Use it once, and not if the microscope did it already (often called tilt correction).",
+  "externalCompatible": false,
+  "apply_to_each_array": false,
+  "parameters": [
+    {
+      "name": "angle",
+      "label": "Between the Beams (Degrees)",
+      "type": "double",
+      "default": 52.0,
+      "minimum": 1.0,
+      "maximum": 90.0,
+      "precision": 1,
+      "description": "Often 52. The manual of the microscope states it."
+    },
+    {
+      "name": "axis",
+      "label": "Squashed Along",
+      "type": "enumeration",
+      "default": 0,
+      "options": [
+        {
+          "Y": "y"
+        },
+        {
+          "X": "x"
+        }
+      ]
+    }
+  ]
+}

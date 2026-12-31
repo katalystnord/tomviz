@@ -22,6 +22,9 @@
 #include "vtkOMETiffReader.h"
 
 #include <vtkImageData.h>
+#include <vtkImageExtractComponents.h>
+#include <vtkImageLuminance.h>
+#include <vtkImageReader2.h>
 #include <vtkJPEGReader.h>
 #include <vtkMRCReader.h>
 #include <vtkNew.h>
@@ -48,6 +51,44 @@ QString fileExtension(const QStringList& fileNames)
   return QFileInfo(fileNames.first()).suffix().toLower();
 }
 
+/// The names of a stack, one image a slice, or of one image.
+void setFileNames(vtkImageReader2* reader, const QStringList& fileNames)
+{
+  if (fileNames.size() == 1) {
+    reader->SetFileName(fileNames.first().toStdString().c_str());
+    return;
+  }
+  vtkNew<vtkStringArray> names;
+  for (const auto& name : fileNames) {
+    names->InsertNextValue(name.toStdString());
+  }
+  reader->SetFileNames(names);
+}
+
+/// Images of a stack that were saved in color, as microscopes do for gray
+/// ones too, in gray.
+vtkSmartPointer<vtkImageData> stackInGray(vtkImageReader2* reader)
+{
+  reader->Update();
+  vtkSmartPointer<vtkImageData> image = reader->GetOutput();
+  const int count = image->GetNumberOfScalarComponents();
+  if (image->GetDimensions()[2] < 2 || count < 2) {
+    return image;
+  }
+  vtkNew<vtkImageExtractComponents> color;
+  color->SetInputData(image);
+  if (count == 2) { // Gray and opacity
+    color->SetComponents(0);
+    color->Update();
+    return color->GetOutput();
+  }
+  color->SetComponents(0, 1, 2);
+  vtkNew<vtkImageLuminance> gray;
+  gray->SetInputConnection(color->GetOutputPort());
+  gray->Update();
+  return gray->GetOutput();
+}
+
 /// Read .tif/.tiff/.png/.jpg/.jpeg/.vti/.mrc directly via VTK without
 /// going through ParaView's file-load machinery — so no dialogs.
 vtkSmartPointer<vtkImageData> readWithVTK(const QStringList& fileNames)
@@ -60,31 +101,19 @@ vtkSmartPointer<vtkImageData> readWithVTK(const QStringList& fileNames)
 
   if (ext == "tif" || ext == "tiff") {
     auto reader = vtkSmartPointer<vtkTIFFReader>::New();
-    if (fileNames.size() > 1) {
-      auto sa = vtkSmartPointer<vtkStringArray>::New();
-      sa->SetNumberOfValues(static_cast<vtkIdType>(fileNames.size()));
-      for (int i = 0; i < fileNames.size(); ++i) {
-        sa->SetValue(static_cast<vtkIdType>(i),
-                     fileNames[i].toStdString());
-      }
-      reader->SetFileNames(sa);
-    } else {
-      reader->SetFileName(path.c_str());
-    }
+    setFileNames(reader, fileNames);
     reader->Update();
     return reader->GetOutput();
   }
   if (ext == "png") {
     auto reader = vtkSmartPointer<vtkPNGReader>::New();
-    reader->SetFileName(path.c_str());
-    reader->Update();
-    return reader->GetOutput();
+    setFileNames(reader, fileNames);
+    return stackInGray(reader);
   }
   if (ext == "jpg" || ext == "jpeg") {
     auto reader = vtkSmartPointer<vtkJPEGReader>::New();
-    reader->SetFileName(path.c_str());
-    reader->Update();
-    return reader->GetOutput();
+    setFileNames(reader, fileNames);
+    return stackInGray(reader);
   }
   if (ext == "vti") {
     auto reader = vtkSmartPointer<vtkXMLImageDataReader>::New();
@@ -311,6 +340,17 @@ ReadResult readImageData(const QStringList& fileNames,
       suffix == "mrc") {
     result.imageData = readWithVTK(fileNames);
     addMrcTiltAngles(result.imageData, fileName);
+    // The voxel size that was given for a stack; 0 is as in the files
+    const auto given = options.value("spacing").toArray();
+    if (result.imageData && given.size() == 3) {
+      double spacing[3];
+      result.imageData->GetSpacing(spacing);
+      for (int i = 0; i < 3; ++i) {
+        const double size = given[i].toDouble();
+        spacing[i] = size > 0 ? size : spacing[i];
+      }
+      result.imageData->SetSpacing(spacing);
+    }
     return result;
   }
 

@@ -1,0 +1,20 @@
+{
+  "name": "MakeVoxelsCubic",
+  "label": "Make Voxels Cubic",
+  "description": "Give the voxels the same size in all directions, as some measurements need.\n\nIn slice by slice imaging the slices are often further apart than the pixels. Correct the viewing angle first. Do this before the materials are separated, as it mixes the values of neighboring voxels.",
+  "externalCompatible": false,
+  "apply_to_each_array": false,
+  "parameters": [
+    {
+      "name": "size",
+      "label": "Voxel Size",
+      "type": "double",
+      "default": 0.0,
+      "minimum": 0.0,
+      "precision": 4,
+      "description": "In the units of the voxel size now. 0 is the smallest of the three. Double the size gives an eighth of the voxels."
+    }
+  ],
+  "inputType": "ImageData",
+  "outputType": "ImageData"
+}

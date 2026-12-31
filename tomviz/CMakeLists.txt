@@ -62,6 +62,8 @@ set(SOURCES
   SelectCylinderWidget.h
   SelectVolumeRangeWidget.cxx
   SelectVolumeRangeWidget.h
+  ImageAreaWidget.cxx
+  ImageAreaWidget.h
   ThresholdRangeWidget.cxx
   ThresholdRangeWidget.h
   LabelSelection.cxx
@@ -539,6 +541,10 @@ set(python_files
   AdaptiveThreshold.py
   HysteresisThreshold.py
   LevelSurface.py
+  AlignSlices.py
+  EvenOutShading.py
+  CorrectViewingAngle.py
+  MakeVoxelsCubic.py
   Colocalization.py
   FRETEfficiency.py
   CorrectFading.py
@@ -682,6 +688,10 @@ set(json_files
   AdaptiveThreshold.json
   HysteresisThreshold.json
   LevelSurface.json
+  AlignSlices.json
+  EvenOutShading.json
+  CorrectViewingAngle.json
+  MakeVoxelsCubic.json
   Colocalization.json
   FRETEfficiency.json
   CorrectFading.json
@@ -1093,6 +1103,7 @@ target_link_libraries(tomvizlib
     VTK::DomainsChemistry
     VTK::IOChemistry
     VTK::hdf5
+    VTK::ImagingColor
     VTK::InteractionStyle
     VTK::RenderingVolume
     VTK::RenderingVolumeOpenGL2

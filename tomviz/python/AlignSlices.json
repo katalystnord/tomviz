@@ -1,0 +1,137 @@
+{
+  "name": "AlignSlices",
+  "widget": "ImageAreaWidget",
+  "label": "Align Slices",
+  "description": "Put the slices of a stack that was cut and imaged slice by slice (FIB-SEM, serial sectioning) back in line.\n\nEach slice is matched with others as far away as they still show the same structure, not only with the next one, and all are then placed together. This keeps small errors from adding up to a drift.\n\nWhat slants through the sample looks the same as drift. The messages say how sure the drift is. If the scan shows something that is straight, such as the top edge of the sample or a mark milled into it, choose it as a marker.\n\nThe slices must be along Z. Set the voxel size and correct the viewing angle before or after, as you like. For tilt series use the alignments in the Tomography menu.",
+  "externalCompatible": false,
+  "apply_to_each_array": false,
+  "results": [
+    {
+      "name": "path",
+      "label": "Path of the Slices",
+      "type": "table"
+    },
+    {
+      "name": "moves",
+      "label": "Moves",
+      "type": "table"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "largest_jump",
+      "label": "Largest Shift (Pixels)",
+      "type": "double",
+      "default": 50.0,
+      "minimum": 1.0,
+      "maximum": 1000.0,
+      "precision": 0,
+      "description": "Between any two slices that are matched."
+    },
+    {
+      "name": "most_turn",
+      "label": "Largest Turn (Degrees)",
+      "type": "double",
+      "default": 0.0,
+      "minimum": 0.0,
+      "maximum": 45.0,
+      "precision": 1,
+      "description": "0 for slices that are only shifted, as in a FIB-SEM. Sections that were laid down one by one are turned too. This takes longer."
+    },
+    {
+      "name": "reach",
+      "label": "Match Up To (Slices Apart)",
+      "type": "int",
+      "default": 0,
+      "minimum": 0,
+      "maximum": 60,
+      "description": "0 finds how far apart slices still match."
+    },
+    {
+      "name": "area_x",
+      "draw": "Draw the Area to Match...",
+      "label": "Match X From, To",
+      "type": "int",
+      "default": [0, 0],
+      "minimum": [0, 0],
+      "description": "The part of the image that is matched. Leave out what is not the cut face, such as a bright strip above it. 0, 0 is all."
+    },
+    {
+      "name": "area_y",
+      "label": "Match Y From, To",
+      "type": "int",
+      "default": [0, 0],
+      "minimum": [0, 0]
+    },
+    {
+      "name": "drift",
+      "label": "Slow Drift",
+      "type": "enumeration",
+      "default": 0,
+      "description": "Take the drift out as the structure shows it, or take out only the jumps, if the microscope followed the sample well.",
+      "options": [
+        {
+          "Remove": "remove"
+        },
+        {
+          "Keep, Remove Only Jumps": "keep"
+        }
+      ],
+      "visible_if": "marker == 'none'"
+    },
+    {
+      "name": "drift_slices",
+      "label": "Slow Is Over (Slices)",
+      "type": "double",
+      "default": 10.0,
+      "minimum": 1.0,
+      "precision": 0,
+      "visible_if": "marker == 'none' and drift == 'keep'"
+    },
+    {
+      "name": "marker",
+      "label": "Hold a Marker in Place",
+      "type": "enumeration",
+      "default": 0,
+      "description": "Something in all slices that is straight in the sample. The structure still guides the directions it does not show.",
+      "options": [
+        {
+          "None": "none"
+        },
+        {
+          "Up and Down (a Level Edge)": "y"
+        },
+        {
+          "Sideways (an Upright Edge)": "x"
+        },
+        {
+          "Both (a Spot or Cross)": "both"
+        }
+      ]
+    },
+    {
+      "name": "marker_x",
+      "draw": "Draw the Marker...",
+      "label": "Marker X From, To",
+      "type": "int",
+      "default": [0, 0],
+      "minimum": [0, 0],
+      "description": "A box that the marker does not leave in any slice.",
+      "visible_if": "marker != 'none'"
+    },
+    {
+      "name": "marker_y",
+      "label": "Marker Y From, To",
+      "type": "int",
+      "default": [0, 0],
+      "minimum": [0, 0],
+      "visible_if": "marker != 'none'"
+    },
+    {
+      "name": "crop",
+      "label": "Crop to What All Slices Show",
+      "type": "bool",
+      "default": true
+    }
+  ]
+}

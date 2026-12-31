@@ -14,6 +14,9 @@
 #include "pipeline/data/VolumeData.h"
 #include "pipeline/transforms/SetTiltAnglesTransform.h"
 
+#include <QJsonArray>
+#include <QJsonObject>
+
 #include <vtkImageData.h>
 #include <vtkNew.h>
 #include <vtkTIFFReader.h>
@@ -64,7 +67,9 @@ pipeline::SourceNode* LoadStackReaction::execStackDialog(
     if (fNames.size() < 1) {
       return nullptr;
     }
-    auto* source = LoadDataReaction::loadData(fNames);
+    QJsonObject options;
+    options["spacing"] = dialog.getSpacing();
+    auto* source = LoadDataReaction::loadData(fNames, options);
     if (!source) {
       return nullptr;
     }

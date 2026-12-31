@@ -474,6 +474,9 @@ pipeline::SourceNode* LoadDataReaction::loadData(const QStringList& fileNames,
       if (options.contains("subsampleSettings")) {
         readerOpts["subsampleSettings"] = options.value("subsampleSettings");
       }
+      if (options.contains("spacing")) {
+        readerOpts["spacing"] = options.value("spacing");
+      }
       if (!result.tvh5NodePath.isEmpty()) {
         readerOpts["tvh5NodePath"] = result.tvh5NodePath;
       }
