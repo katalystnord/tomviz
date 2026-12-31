@@ -209,7 +209,11 @@ class SurfaceCoverage(tomviz.operators.CancelableOperator):
         shape = inside.shape
         reach = gap
         if images[0] == images[1]:
-            if (inside & covering).any():
+            # They may meet at a gray, as 75 to 165 and 165 to 255 do
+            inside &= ~covering
+            if (max(material_range[0], cover_range[0])
+                    < min(material_range[1], cover_range[1])
+                    or not inside.any()):
                 raise ValueError('The two ranges must not overlap')
             inside, covering, thinnest = without_edges(
                 dataset.scalars(images[0]), inside, covering, thinnest,

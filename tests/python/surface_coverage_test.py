@@ -71,6 +71,16 @@ def test_labels_that_are_not_there() -> None:
         run(ball((1.0, 1.0, 1.0), 8, 90), cover_range=(5, 5))
 
 
+def test_ranges_that_meet() -> None:
+    labels = ball((1.0, 1.0, 1.0), 8, 90)
+    apart = run(labels)[1]
+    meeting = run(labels, material_range=(0.5, 2), cover_range=(2, 3))[1]
+    assert apart == meeting
+    for overlapping in ((1, 1), (0.5, 2)):
+        with pytest.raises(ValueError, match='must not overlap'):
+            run(labels, cover_range=overlapping)
+
+
 def scan(labels: np.ndarray, grays: tuple[float, ...]) -> np.ndarray:
     """What a scanner makes of labels: blurred and noisy."""
     noise = np.random.default_rng(0).normal(0, 2, labels.shape)
