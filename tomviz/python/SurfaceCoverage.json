@@ -1,7 +1,7 @@
 {
   "name": "SurfaceCoverage",
   "label": "Surface Coverage",
-  "description": "How much of the surface of one material another one covers: a binder or adhesive on particles, a coating, a catalyst on its support.\n\nThe input is a label map, with a whole number for each material. The result is a map of the surface, bare, near and covered, and tables: the area and how much of it is covered, the same for each separate object, and how much of the covering material there is at each distance from the surface. More of it near the surface than its average means that it gathers there.\n\nAreas and distances are in the units of the voxel size, so set that first.",
+  "description": "How much of the surface of one material another one covers: a binder or adhesive on particles, a coating, a catalyst on its support.\n\nGive the gray values of each. They can be in one scan, or in two images of the same sample, such as element maps, a stain or two colors. In a label map, a range from 1 to 1 is label 1.\n\nIn a single scan every edge goes through all the grays between its two sides, and so seems to have a thin coat of the material of the middle gray. Such layers are found and left out, and a message says how thin.\n\nThe result is a map of the surface, bare, near and covered, and tables: the area and how much of it is covered, the same for each separate object, and how much of the covering material there is at each distance from the surface. A layer thinner than the scan can resolve looks thicker than it is.\n\nAreas and distances are in the units of the voxel size, so set that first.",
   "externalCompatible": false,
   "apply_to_each_array": false,
   "children": [
@@ -30,20 +30,51 @@
   ],
   "parameters": [
     {
-      "name": "material",
-      "label": "Surface of Label",
-      "type": "int",
-      "default": 1,
-      "minimum": 0,
-      "description": "The material that is covered."
+      "name": "material_image",
+      "label": "Image of the Material",
+      "type": "select_scalars",
+      "single": true,
+      "default_index": 0,
+      "description": "The image that shows the material that is covered."
     },
     {
-      "name": "cover",
-      "label": "Covered by Label",
-      "type": "int",
-      "default": 2,
-      "minimum": 0,
-      "description": "The material that covers it."
+      "name": "material_range",
+      "label": "Material From, To",
+      "type": "double",
+      "default": [
+        1,
+        1
+      ],
+      "precision": 3,
+      "description": "The lowest and highest value of the material that is covered."
+    },
+    {
+      "name": "cover_image",
+      "label": "Image of the Cover",
+      "type": "select_scalars",
+      "single": true,
+      "default_index": -1,
+      "description": "The image that shows what covers it. It can be the same one."
+    },
+    {
+      "name": "cover_range",
+      "label": "Cover From, To",
+      "type": "double",
+      "default": [
+        2,
+        2
+      ],
+      "precision": 3,
+      "description": "The lowest and highest value of what covers it."
+    },
+    {
+      "name": "thinnest",
+      "label": "Thinnest Layer",
+      "type": "double",
+      "default": 0.0,
+      "minimum": 0.0,
+      "precision": 3,
+      "description": "Only for two materials in one image, where thin layers can be the edges of something else. 0 is automatic."
     },
     {
       "name": "gap",
