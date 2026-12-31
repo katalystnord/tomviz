@@ -1,0 +1,83 @@
+{
+  "name": "CADDeviation",
+  "label": "Compare with CAD Model",
+  "description": "How far the scanned part's surface lies from its CAD model, read from an STL file: the signed distance from each point of the part's surface to the model's, positive where the part has material outside the model and negative where material is missing.\n\nThe part's surface is the isosurface at a threshold, by default ISO-50: halfway between the mean gray values of the background and the material. Distances to the model are exact, and their signs right at edges and corners, concave ones too, for a closed model.\n\nThe model is placed as it is (its coordinates in the volume's units, from the first voxel), centered on the part, or fitted to it: principal axes, then iterative closest points. Fitting puts the part where it agrees best with the model; missing or extra material pulls on the fit.\n\nThe results are a new array, Deviation from CAD, defined around the part's surface: add a contour of the scan and color it by this array to see where the part deviates. Also a summary table (mean, spread, extremes, percentiles and the share of the surface within the tolerance, weighted by area), a histogram, and the model's placement in the volume (a rotation and a translation, from model coordinates to the volume's).",
+  "externalCompatible": false,
+  "results": [
+    {
+      "name": "deviation_summary",
+      "label": "Deviation Summary",
+      "type": "table"
+    },
+    {
+      "name": "deviation_histogram",
+      "label": "Deviation Histogram",
+      "type": "table"
+    },
+    {
+      "name": "model_placement",
+      "label": "Model Placement",
+      "type": "table"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "model_file",
+      "label": "CAD Model (STL)",
+      "description": "The model as an STL file, binary or ASCII, closed and wound outward (the STL standard).",
+      "type": "file",
+      "default": ""
+    },
+    {
+      "name": "model_scale",
+      "label": "Model Scale",
+      "description": "Multiplies the model's coordinates to give the volume's units: for example 1000 for a model in millimeters and a volume in micrometers.",
+      "type": "double",
+      "default": 1.0,
+      "minimum": 1e-9,
+      "maximum": 1e9
+    },
+    {
+      "name": "alignment",
+      "label": "Alignment",
+      "type": "enumeration",
+      "default": 0,
+      "options": [
+        {
+          "Best fit": "best fit"
+        },
+        {
+          "Centered on the part": "centers"
+        },
+        {
+          "None (model coordinates as they are)": "none"
+        }
+      ]
+    },
+    {
+      "name": "automatic_threshold",
+      "label": "Automatic Threshold (ISO-50)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "name": "threshold",
+      "label": "Surface Threshold",
+      "description": "The gray value of the part's surface.",
+      "type": "double",
+      "default": 0.5,
+      "minimum": -1e30,
+      "maximum": 1e30,
+      "visible_if": "automatic_threshold == false"
+    },
+    {
+      "name": "tolerance",
+      "label": "Tolerance (0 = one voxel)",
+      "description": "For the share of the surface within this distance of the model, in the volume's units.",
+      "type": "double",
+      "default": 0.0,
+      "minimum": 0.0,
+      "maximum": 1e9
+    }
+  ]
+}

@@ -660,6 +660,8 @@ set(python_files
   TV_Filter.py
   Porosity.py
   PoreSizeDistribution.py
+  DigitalVolumeCorrelation.py
+  CADDeviation.py
   PoreNetwork.py
   ParticleContacts.py
   SurfaceCoverage.py
@@ -781,6 +783,8 @@ set(json_files
   TV_Filter.json
   Porosity.json
   PoreSizeDistribution.json
+  DigitalVolumeCorrelation.json
+  CADDeviation.json
   PoreNetwork.json
   ParticleContacts.json
   SurfaceCoverage.json

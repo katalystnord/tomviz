@@ -1,0 +1,63 @@
+{
+  "name": "DigitalVolumeCorrelation",
+  "label": "Digital Volume Correlation",
+  "description": "The displacement field between this scan (the reference) and a deformed scan of the same sample, of the same shape: for example before and after loading, heating or drying.\n\nCubic subsets of the reference, centered every step voxels, are followed into the deformed scan: first to the nearest voxel, by zero-normalized cross-correlation within the search range around the whole scans' shift, then to a fraction of a voxel by Gauss-Newton with cubic-spline interpolation. Changes of brightness and contrast between the scans do not matter. The sample needs texture at the scale of the subsets.\n\nThe result is a volume on the grid of subsets: the displacement along x, y and z and its magnitude, in the units of the voxel spacing, the correlation of each match, and the volumetric and equivalent (von Mises) small strains. Points are left out (NaN) where a subset has too little texture, its best match lies on the edge of the search range, its material leaves the volume, or its correlation is below the minimum. A summary table gives the share measured, the mean displacement and the whole scans' shift.",
+  "externalCompatible": false,
+  "children": [
+    {
+      "name": "displacement",
+      "label": "Displacement",
+      "type": "reconstruction"
+    }
+  ],
+  "results": [
+    {
+      "name": "correlation_summary",
+      "label": "Correlation Summary",
+      "type": "table"
+    }
+  ],
+  "parameters": [
+    {
+      "name": "deformed_dataset",
+      "label": "Deformed Scan",
+      "description": "The scan after deformation, of the same shape as this one.",
+      "type": "dataset"
+    },
+    {
+      "name": "subset_size",
+      "label": "Subset Size (voxels)",
+      "type": "int",
+      "default": 32,
+      "minimum": 5,
+      "maximum": 512
+    },
+    {
+      "name": "step",
+      "label": "Step (voxels)",
+      "description": "The distance between subset centers.",
+      "type": "int",
+      "default": 16,
+      "minimum": 1,
+      "maximum": 512
+    },
+    {
+      "name": "search_range",
+      "label": "Search Range (voxels)",
+      "description": "How far each subset may move beyond the whole scans' shift.",
+      "type": "int",
+      "default": 10,
+      "minimum": 1,
+      "maximum": 256
+    },
+    {
+      "name": "min_correlation",
+      "label": "Minimum Correlation",
+      "type": "double",
+      "default": 0.8,
+      "minimum": -1.0,
+      "maximum": 1.0
+    }
+  ],
+  "inputType": "ImageData"
+}

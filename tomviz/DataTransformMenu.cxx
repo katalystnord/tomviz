@@ -118,6 +118,9 @@ void DataTransformMenu::buildTransforms()
     materialAnalysis->addAction("Degree of Anisotropy");
   auto microstructureAction =
     materialAnalysis->addAction("Two-Point Correlation and Chord Lengths");
+  auto cadDeviationAction =
+    materialAnalysis->addAction("Compare with CAD Model");
+  auto dvcAction = materialAnalysis->addAction("Digital Volume Correlation");
   auto moleculeAction = materialAnalysis->addAction("Add Molecule");
 
   // === Ultrasound submenu ===
@@ -302,6 +305,13 @@ void DataTransformMenu::buildTransforms()
     poreSizeAction, "Pore Size Distribution",
     readInPythonScript("PoreSizeDistribution"),
     readInJSONDescription("PoreSizeDistribution"));
+  new AddPythonTransformReaction(
+    dvcAction, "Digital Volume Correlation",
+    readInPythonScript("DigitalVolumeCorrelation"),
+    readInJSONDescription("DigitalVolumeCorrelation"));
+  new AddPythonTransformReaction(cadDeviationAction, "Compare with CAD Model",
+                                 readInPythonScript("CADDeviation"),
+                                 readInJSONDescription("CADDeviation"));
   new AddPythonTransformReaction(
     microstructureAction, "Two-Point Correlation and Chord Lengths",
     readInPythonScript("MicrostructureStatistics"),
