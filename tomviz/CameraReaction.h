@@ -10,6 +10,10 @@ class QToolBar;
 
 namespace tomviz {
 
+namespace pipeline {
+class OutputPort;
+}
+
 /**
  * @ingroup Reactions
  * CameraReaction has the logic to handle common operations associated with
@@ -38,6 +42,12 @@ public:
   CameraReaction(QAction* parent, Mode mode);
 
   static void resetCamera();
+  /// Fit the data of port in the active view, and turn the view around its
+  /// middle, whatever else is shown.
+  static void zoomTo(pipeline::OutputPort* port);
+  /// Where the volume of port is in the 3D view, as moved and turned there.
+  /// False if it has none.
+  static bool boundsInView(pipeline::OutputPort* port, double bounds[6]);
   static void resetPositiveX();
   static void resetPositiveY();
   static void resetPositiveZ();

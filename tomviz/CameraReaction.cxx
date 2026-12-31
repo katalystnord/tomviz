@@ -5,12 +5,17 @@
 
 #include <pqRenderView.h>
 #include <pqRenderViewSelectionReaction.h>
+#include <vtkBoundingBox.h>
 #include <vtkCamera.h>
+#include <vtkNew.h>
 #include <vtkPVXMLElement.h>
 #include <vtkSMRenderViewProxy.h>
+#include <vtkTransform.h>
 
 #include "ActiveObjects.h"
 #include "Utilities.h"
+#include "pipeline/OutputPort.h"
+#include "pipeline/data/VolumeData.h"
 
 #include <QMenu>
 #include <QToolBar>
@@ -89,6 +94,54 @@ void CameraReaction::resetCamera()
   pqView* view = ActiveObjects::instance().activePqView();
   if (view)
     view->resetDisplay();
+}
+
+bool CameraReaction::boundsInView(pipeline::OutputPort* port, double bounds[6])
+{
+  if (!port || !port->hasData() || !pipeline::isVolumeType(port->type())) {
+    return false;
+  }
+  pipeline::VolumeDataPtr volume;
+  try {
+    volume = port->data().value<pipeline::VolumeDataPtr>();
+  } catch (const std::bad_any_cast&) {
+    return false;
+  }
+  if (!volume || !volume->isValid()) {
+    return false;
+  }
+  vtkNew<vtkTransform> moved;
+  const auto position = volume->displayPosition();
+  const auto turned = volume->displayOrientation();
+  // The order of vtkProp3D
+  moved->Translate(position.data());
+  moved->RotateZ(turned[2]);
+  moved->RotateX(turned[0]);
+  moved->RotateY(turned[1]);
+  const auto own = volume->bounds();
+  vtkBoundingBox box;
+  for (int corner = 0; corner < 8; ++corner) {
+    double point[3] = { own[corner & 1], own[2 + ((corner >> 1) & 1)],
+                        own[4 + ((corner >> 2) & 1)] };
+    moved->TransformPoint(point, point);
+    box.AddPoint(point);
+  }
+  box.GetBounds(bounds);
+  return true;
+}
+
+void CameraReaction::zoomTo(pipeline::OutputPort* port)
+{
+  pqRenderView* view = ActiveObjects::instance().activePqRenderView();
+  double bounds[6];
+  if (!view || !boundsInView(port, bounds)) {
+    return;
+  }
+  view->getRenderViewProxy()->ResetCamera(bounds);
+  double center[3];
+  vtkBoundingBox(bounds).GetCenter(center);
+  view->setCenterOfRotation(center);
+  view->render();
 }
 
 void CameraReaction::resetDirection(double look_x, double look_y, double look_z,

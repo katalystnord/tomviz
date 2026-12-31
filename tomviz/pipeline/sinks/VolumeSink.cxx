@@ -72,6 +72,7 @@
 #include <vtkProperty.h>
 #include <vtkTransform.h>
 #include <vtkTrivialProducer.h>
+#include <vtkShaderProperty.h>
 #include <vtkSmartVolumeMapper.h>
 #include <vtkTextureObject.h>
 #include <vtkVolume.h>
@@ -150,6 +151,30 @@ const LightingPresetValues kLightingPresets[] = {
   /* Soft */ { true, 0.1, 1.0, 0.0, 30.0, 1.0, 0.08, 0.0, true },
   /* Full */ { true, 0.1, 1.0, 0.3, 40.0, 1.5, 0.08, -0.25, true },
 };
+
+/// Where all values around a sample are the same there is no slope to light.
+/// The shader then divides by a length of 0, which is drawn as black specks
+/// on labels and black patches where a detector was saturated. Light those as
+/// a surface that faces the viewer.
+void lightWithoutSlope(vtkVolume* volume)
+{
+  auto* shaders = volume->GetShaderProperty();
+  // The shader has a slope of its own only if it lights. This one is used
+  // where it does not, so that it still compiles.
+  shaders->AddFragmentShaderReplacement(
+    "//VTK::ComputeLighting::Dec", true,
+    "const vec4 shading_gradient = vec4(1.0);\n"
+    "//VTK::ComputeLighting::Dec",
+    false);
+  shaders->AddFragmentShaderReplacement(
+    "//VTK::ComputeLighting::Exit", false,
+    "  if (dot(shading_gradient.xyz, shading_gradient.xyz) == 0.0)\n"
+    "  {\n"
+    "    finalColor.rgb = 0.8 * color.rgb;\n"
+    "  }\n"
+    "//VTK::ComputeLighting::Exit",
+    false);
+}
 
 const int kNumLightingPresets =
   static_cast<int>(sizeof(kLightingPresets) / sizeof(kLightingPresets[0]));
@@ -905,6 +930,7 @@ VolumeSink::VolumeSink(QObject* parent) : LegacyModuleSink(parent)
   m_volume->SetMapper(m_volumeMapper);
   m_volume->SetVisibility(0);
   m_volume->SetProperty(m_volumeProperty);
+  lightWithoutSlope(m_volume);
 
   // Fallback still render after interaction; see onRenderFinished(). The
   // interval only needs to outlast the gap between interactive frames -
@@ -2263,6 +2289,7 @@ void VolumeSink::applyExploded()
       }
     }
     auto slab = vtkSmartPointer<vtkVolume>::New();
+    lightWithoutSlope(slab);
     slab->SetMapper(mapper);
     slab->SetProperty(m_volumeProperty);
     slab->SetVisibility(m_volume->GetVisibility());

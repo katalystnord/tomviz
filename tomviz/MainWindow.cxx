@@ -544,6 +544,26 @@ MainWindow::MainWindow(QWidget* parent, Qt::WindowFlags flags)
         break;
       }
 
+      // The first volume that the node gives, or that it shows
+      pipeline::OutputPort* shown = nullptr;
+      for (auto* port : node->outputPorts()) {
+        if (!shown && pipeline::isVolumeType(port->type())) {
+          shown = port;
+        }
+      }
+      for (auto* port : node->inputPorts()) {
+        if (!shown && port->link() &&
+            pipeline::isVolumeType(port->link()->from()->type())) {
+          shown = port->link()->from();
+        }
+      }
+      if (shown) {
+        auto* action = menu.addAction("Zoom to This", [shown]() {
+          CameraReaction::zoomTo(shown);
+        });
+        action->setEnabled(shown->hasData());
+      }
+
       // Delete node
       auto* deleteAction =
         menu.addAction("Delete", [p, node]() { p->removeNode(node); });
@@ -573,6 +593,11 @@ MainWindow::MainWindow(QWidget* parent, Qt::WindowFlags flags)
       // would silently do nothing, so don't offer one.
       if (qobject_cast<pipeline::PassthroughOutputPort*>(port)) {
         return;
+      }
+      if (pipeline::isVolumeType(port->type())) {
+        auto* action = menu.addAction(
+          "Zoom to This", [port]() { CameraReaction::zoomTo(port); });
+        action->setEnabled(port->hasData());
       }
       auto* p = pipeline();
       auto* persistencyMenu = menu.addMenu(QStringLiteral("Persistency"));
