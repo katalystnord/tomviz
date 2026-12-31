@@ -5,8 +5,11 @@
 
 #include <ActiveObjects.h>
 
+#include "CameraReaction.h"
+
 #include <pqRenderView.h>
 #include <pqRenderViewSelectionReaction.h>
+#include <vtkBoundingBox.h>
 #include <vtkSMRenderViewProxy.h>
 
 #include <QToolBar>
@@ -80,8 +83,7 @@ void AxesReaction::updateEnableState()
       parentAction()->blockSignals(false);
       break;
     case RESET_CENTER:
-      // TODO: re-enable when new pipeline provides active data bounds
-      parentAction()->setEnabled(false);
+      parentAction()->setEnabled(renderView != NULL);
       break;
     default:
       break;
@@ -112,7 +114,19 @@ void AxesReaction::showCenterAxes(bool show_axes)
 
 void AxesReaction::resetCenterOfRotationToCenterOfCurrentData()
 {
-  // TODO: re-implement using new pipeline to get active data bounds
+  auto& objects = ActiveObjects::instance();
+  pqRenderView* renderView = objects.activePqRenderView();
+  double bounds[6];
+  // What is selected, or the last data of the pipeline if that has none
+  if (!renderView ||
+      (!CameraReaction::boundsInView(objects.activePort(), bounds) &&
+       !CameraReaction::boundsInView(objects.activeTipOutputPort(), bounds))) {
+    return;
+  }
+  double center[3];
+  vtkBoundingBox(bounds).GetCenter(center);
+  renderView->setCenterOfRotation(center);
+  renderView->render();
 }
 
 void AxesReaction::pickCenterOfRotation(int posx, int posy)
