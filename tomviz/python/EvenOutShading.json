@@ -1,5 +1,6 @@
 {
   "name": "EvenOutShading",
+  "widget": "ImageAreaWidget",
   "label": "Even Out Shading",
   "description": "Make the same material equally bright all over the image and in all slices.\n\nIn a FIB-SEM the detector sees the deep end of the cut face less well, so the image gets darker toward the bottom, and one threshold cannot separate the materials.\n\nThe shading is found from the most common material and is taken to be the same for all slices. Leave out what is not the cut face with the area below. The table shows the shading from bottom to top.",
   "externalCompatible": false,
@@ -38,6 +39,7 @@
     },
     {
       "name": "area_x",
+      "draw": "Draw the Area to Measure...",
       "label": "Measure X From, To",
       "type": "int",
       "default": [0, 0],

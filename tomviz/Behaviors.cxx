@@ -12,6 +12,7 @@
 #include "SelectCylinderWidget.h"
 #include "SelectVolumeRangeWidget.h"
 #include "LabelSelectionWidget.h"
+#include "ImageAreaWidget.h"
 #include "ThresholdRangeWidget.h"
 #include "ShiftRotationCenterWidget.h"
 #include "RotateAlignWidget.h"
@@ -133,6 +134,8 @@ void Behaviors::registerCustomOperatorUIs()
     "ManualManipulationWidget", /*needsData=*/true);
   registerCustomNodeWidget<SelectCylinderWidget>(
     "CylindricalCropWidget", /*needsData=*/true);
+  registerCustomNodeWidget<ImageAreaWidget>(
+    "ImageAreaWidget", /*needsData=*/true);
   registerCustomNodeWidget<ThresholdRangeWidget>(
     "ThresholdRangeWidget", /*needsData=*/true);
   registerCustomNodeWidget<LabelSelectionWidget>(

@@ -1241,6 +1241,11 @@ void ParameterInterfaceBuilder::setupEnableStates(
     }
     auto* widget = parent->findChild<QWidget*>(widgetName);
     if (!widget) {
+      // Several numbers side by side: the row that holds them
+      auto* first = parent->findChild<QWidget*>(widgetName + "#000");
+      widget = first ? first->parentWidget() : nullptr;
+    }
+    if (!widget) {
       continue;
     }
 

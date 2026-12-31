@@ -1,5 +1,6 @@
 {
   "name": "AlignSlices",
+  "widget": "ImageAreaWidget",
   "label": "Align Slices",
   "description": "Put the slices of a stack that was cut and imaged slice by slice (FIB-SEM, serial sectioning) back in line.\n\nEach slice is matched with others as far away as they still show the same structure, not only with the next one, and all are then placed together. This keeps small errors from adding up to a drift.\n\nWhat slants through the sample looks the same as drift. The messages say how sure the drift is. If the scan shows something that is straight, such as the top edge of the sample or a mark milled into it, choose it as a marker.\n\nThe slices must be along Z. Set the voxel size and correct the viewing angle before or after, as you like. For tilt series use the alignments in the Tomography menu.",
   "externalCompatible": false,
@@ -48,6 +49,7 @@
     },
     {
       "name": "area_x",
+      "draw": "Draw the Area to Match...",
       "label": "Match X From, To",
       "type": "int",
       "default": [0, 0],
@@ -109,6 +111,7 @@
     },
     {
       "name": "marker_x",
+      "draw": "Draw the Marker...",
       "label": "Marker X From, To",
       "type": "int",
       "default": [0, 0],

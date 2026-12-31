@@ -62,6 +62,8 @@ set(SOURCES
   SelectCylinderWidget.h
   SelectVolumeRangeWidget.cxx
   SelectVolumeRangeWidget.h
+  ImageAreaWidget.cxx
+  ImageAreaWidget.h
   ThresholdRangeWidget.cxx
   ThresholdRangeWidget.h
   LabelSelection.cxx
