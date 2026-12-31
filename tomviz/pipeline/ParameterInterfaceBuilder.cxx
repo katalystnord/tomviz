@@ -169,12 +169,12 @@ auto widgetValue(const T* w)
 // Let a field be narrower than its longest text or largest number, which would
 // otherwise set the width of the whole panel and cut off its description. The
 // list of a combo box still opens wide enough.
-void letShrink(QWidget* field)
+void letShrink(QWidget* field, int narrowest = 80)
 {
   if (auto* combo = qobject_cast<QComboBox*>(field)) {
     combo->view()->setMinimumWidth(combo->sizeHint().width());
   }
-  field->setMinimumWidth(qMin(80, field->sizeHint().width()));
+  field->setMinimumWidth(qMin(narrowest, field->sizeHint().width()));
 }
 
 // Show a parameter's "description" as the tooltip of its label and field.
@@ -323,7 +323,8 @@ void addNumericWidget(QGridLayout* layout, int row,
     QWidget* spinBox = getNumericWidget(defaultValues[i], minValues[i],
                                         maxValues[i], precision, step);
     spinBox->setObjectName(name);
-    letShrink(spinBox);
+    // Several side by side are together about as wide as one
+    letShrink(spinBox, defaultValues.size() > 1 ? 56 : 80);
     horizontalLayout->addWidget(spinBox);
   }
 }
