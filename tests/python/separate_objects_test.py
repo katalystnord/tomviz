@@ -50,7 +50,7 @@ def test_touching_balls(so: ModuleType) -> None:
     truth = balls((60, 40, 40), [(12, 20, 20, 9), (27, 20, 20, 10),
                                  (44, 20, 20, 8)])
     out = so.separate_objects(truth > 0)
-    assert out.dtype == np.uint32 and out.flags.f_contiguous
+    assert out.dtype == np.uint8 and out.flags.f_contiguous
     assert matches_balls(out, truth)
     # A deep split depth keeps them together
     assert so.separate_objects(truth > 0, depth=20).max() == 1
@@ -168,6 +168,10 @@ def test_operator(so: ModuleType) -> None:
     op._operator_wrapper._canceled = True
     op.transform(ds)
     assert ds.active_scalars.max() == 1
+    # A mask is a single label, so a cancel is also seen within it
+    for stops in ([False, True], [False, False, True]):
+        assert so.separate_objects(truth > 0,
+                                   should_stop=iter(stops).__next__) is None
     op._operator_wrapper._canceled = False
     op.transform(ds)
     assert matches_balls(ds.active_scalars, truth)
