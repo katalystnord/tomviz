@@ -152,30 +152,6 @@ const LightingPresetValues kLightingPresets[] = {
   /* Full */ { true, 0.1, 1.0, 0.3, 40.0, 1.5, 0.08, -0.25, true },
 };
 
-/// Where all values around a sample are the same there is no slope to light.
-/// The shader then divides by a length of 0, which is drawn as black specks
-/// on labels and black patches where a detector was saturated. Light those as
-/// a surface that faces the viewer.
-void lightWithoutSlope(vtkVolume* volume)
-{
-  auto* shaders = volume->GetShaderProperty();
-  // The shader has a slope of its own only if it lights. This one is used
-  // where it does not, so that it still compiles.
-  shaders->AddFragmentShaderReplacement(
-    "//VTK::ComputeLighting::Dec", true,
-    "const vec4 shading_gradient = vec4(1.0);\n"
-    "//VTK::ComputeLighting::Dec",
-    false);
-  shaders->AddFragmentShaderReplacement(
-    "//VTK::ComputeLighting::Exit", false,
-    "  if (dot(shading_gradient.xyz, shading_gradient.xyz) == 0.0)\n"
-    "  {\n"
-    "    finalColor.rgb = 0.8 * color.rgb;\n"
-    "  }\n"
-    "//VTK::ComputeLighting::Exit",
-    false);
-}
-
 const int kNumLightingPresets =
   static_cast<int>(sizeof(kLightingPresets) / sizeof(kLightingPresets[0]));
 
@@ -890,6 +866,26 @@ protected:
 };
 
 vtkStandardNewMacro(SmartVolumeMapper)
+
+void lightWithoutSlope(vtkVolume* volume)
+{
+  auto* shaders = volume->GetShaderProperty();
+  // The shader has a slope of its own only if it lights. This one is used
+  // where it does not, so that it still compiles.
+  shaders->AddFragmentShaderReplacement(
+    "//VTK::ComputeLighting::Dec", true,
+    "const vec4 shading_gradient = vec4(1.0);\n"
+    "//VTK::ComputeLighting::Dec",
+    false);
+  shaders->AddFragmentShaderReplacement(
+    "//VTK::ComputeLighting::Exit", false,
+    "  if (dot(shading_gradient.xyz, shading_gradient.xyz) == 0.0)\n"
+    "  {\n"
+    "    finalColor.rgb = 0.8 * color.rgb;\n"
+    "  }\n"
+    "//VTK::ComputeLighting::Exit",
+    false);
+}
 
 VolumeSink::VolumeSink(QObject* parent) : LegacyModuleSink(parent)
 {

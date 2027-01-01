@@ -116,6 +116,7 @@ MultiVolumeCoordinator::MultiVolumeCoordinator(vtkSMViewProxy* view)
 
   m_mapper = makeMapper();
   m_multiVolume->SetMapper(m_mapper);
+  lightWithoutSlope(m_multiVolume);
 
   // Exactly what vtkOpenGLGPUVolumeRayCastMapper calls default lighting:
   // one switched-on headlight at full intensity. Anything else and its

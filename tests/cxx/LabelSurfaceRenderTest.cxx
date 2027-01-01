@@ -10,9 +10,12 @@
 #include <pqRenderView.h>
 #include <pqServerResource.h>
 #include <vtkCellData.h>
+#include <vtkColorTransferFunction.h>
 #include <vtkImageData.h>
+#include <vtkMultiVolume.h>
 #include <vtkNew.h>
 #include <vtkPVRenderView.h>
+#include <vtkPiecewiseFunction.h>
 #include <vtkPointData.h>
 #include <vtkPolyData.h>
 #include <vtkRenderWindow.h>
@@ -28,6 +31,7 @@
 #include <vtkOpenGLRenderWindow.h>
 #include <vtkProperty.h>
 #include <vtkPropCollection.h>
+#include <vtkVolumeProperty.h>
 
 #include "pipeline/InputPort.h"
 #include "pipeline/OutputPort.h"
@@ -36,6 +40,8 @@
 #include "pipeline/data/LabelMapData.h"
 #include "pipeline/sinks/LabelMapSink.h"
 #include "pipeline/sinks/LabelMapSurface.h"
+#include "pipeline/sinks/MultiVolumeCoordinator.h"
+#include "pipeline/sinks/VolumeSink.h"
 
 #include <map>
 #include <string>
@@ -86,6 +92,58 @@ std::set<std::tuple<int, int, int>> distinctCellColors(vtkPolyData* surface)
     colors.insert({ rgb[0], rgb[1], rgb[2] });
   }
   return colors;
+}
+
+// A white, lit and opaque volume of 1, but for a corner of 0 to give it a
+// range. In the middle all values are the same.
+pipeline::VolumeSink* addSolid(pipeline::Pipeline* pip, pqRenderView* view)
+{
+  vtkNew<vtkImageData> image;
+  image->SetDimensions(16, 16, 16);
+  image->AllocateScalars(VTK_FLOAT, 1);
+  image->GetPointData()->GetScalars()->Fill(1.0);
+  image->GetPointData()->GetScalars()->SetTuple1(0, 0.0);
+  auto* source = new pipeline::SourceNode();
+  source->addOutput("volume", pipeline::PortType::Volume);
+  pip->addNode(source);
+  source->setOutputData(
+    "volume", pipeline::PortData(std::make_shared<pipeline::VolumeData>(image),
+                                 pipeline::PortType::Volume));
+  auto* sink = new pipeline::VolumeSink();
+  sink->initialize(view->getViewProxy());
+  pip->addNode(sink);
+  pip->createLink(source->outputPorts()[0], sink->inputPorts()[0]);
+  sink->execute();
+  auto* property = sink->volumeProp()->GetProperty();
+  vtkNew<vtkColorTransferFunction> white;
+  white->AddRGBPoint(0.0, 1.0, 1.0, 1.0);
+  white->AddRGBPoint(1.0, 1.0, 1.0, 1.0);
+  property->SetColor(white);
+  vtkNew<vtkPiecewiseFunction> opaque;
+  opaque->AddPoint(0.0, 1.0);
+  opaque->AddPoint(1.0, 1.0);
+  property->SetScalarOpacity(opaque);
+  property->ShadeOn();
+  return sink;
+}
+
+// The red of the middle of the image of prop, on a blue background.
+int middleRed(vtkProp* prop)
+{
+  vtkNew<vtkRenderer> renderer;
+  vtkNew<vtkRenderWindow> window;
+  window->SetOffScreenRendering(1);
+  window->AddRenderer(renderer);
+  renderer->SetBackground(0, 0, 1);
+  renderer->AddViewProp(prop);
+  window->SetSize(100, 100);
+  renderer->ResetCamera();
+  window->Render();
+  vtkNew<vtkUnsignedCharArray> pixel;
+  window->GetPixelData(50, 50, 50, 50, 0, pixel);
+  const int red = pixel->GetValue(0);
+  renderer->RemoveViewProp(prop);
+  return red;
 }
 
 } // namespace
@@ -239,6 +297,25 @@ private slots:
       }
     }
     QVERIFY2(hues >= 2, "surface rendered in a single hue");
+  }
+
+  void volumesAreNotBlackWhereAllValuesAreTheSame()
+  {
+    auto* first = addSolid(m_pip, m_view);
+    const int alone = middleRed(first->volumeProp());
+    QVERIFY2(alone > 150, qPrintable(QString::number(alone)));
+
+    // Two volumes in a view are drawn by a shader of their own
+    addSolid(m_pip, m_view);
+    auto* shared =
+      pipeline::MultiVolumeCoordinator::find(m_view->getViewProxy());
+    QVERIFY(shared && shared->active());
+    const int together = middleRed(shared->multiVolume());
+    QVERIFY2(together > 150, qPrintable(QString::number(together)));
+
+    // And still draws with the light off
+    first->volumeProp()->GetProperty()->ShadeOff();
+    QVERIFY(middleRed(shared->multiVolume()) > 250);
   }
 
 private:
