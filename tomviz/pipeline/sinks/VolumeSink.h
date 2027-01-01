@@ -36,6 +36,12 @@ class vtkVolumeProperty;
 namespace tomviz {
 namespace pipeline {
 
+/// Where all values around a sample are the same there is no slope to light.
+/// The shader then divides by a length of 0, which is drawn as black specks
+/// on labels and black patches where a detector was saturated. Light those as
+/// a surface that faces the viewer.
+void lightWithoutSlope(vtkVolume* volume);
+
 class SmartVolumeMapper;
 
 /// Volume rendering visualization sink.
